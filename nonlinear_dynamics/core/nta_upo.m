@@ -4,6 +4,11 @@ function [results] = nta_upo( data,cfg )
 %See (So et al. 1996) for reference.
 %   data:                               input data, 1xN, double
 %CONFIGURATION STRUCTURE:
+%   cfg.verify: verify cycles by adaptive local regression (default false)
+%   cfg.orbit_fit: 'adaptive' enables verification unless verify is false
+%   cfg.orbit_dim, orbit_neighbors: consecutive coordinates and minimum k (2, 32)
+%   cfg.orbit_tol: tolerance as a fraction of signal range (0.01)
+%   cfg.stability_margin: inconclusive band around unit spectral radius (0.05)
 %   cfg.tau:                            embedding delay, 1x1, int, default: 0
 %   cfg.numit:                          number of iterations for upo transform, 1x1, int, default: 200
 %   cfg.perturbation:                   tensor coefficient bound, default 5 (0 disables noise)
@@ -19,6 +24,8 @@ function [results] = nta_upo( data,cfg )
 %   cfg.plt:                             plot yes/no  [1/0], 1x1, int, default: 1
 %   cfg.verbose:                         verbose level [1/0], 1x1, int, default: 1
 %OUTPUT:
+%   results.orbits, results.rejected_bins: verified cycles and unsupported
+%   peaks when verification is enabled. MATLAB bin indices start at one.
 %   results.cfg:                        configuration structure
 %   results.bincenters:                 center coordinates of histogram bins
 %   results.countorig:                  normalized histogram counts of original phase-space
@@ -64,7 +71,7 @@ else
 end
 if isfield(cfg,'bins')==1
     binx                                =   cfg.bins(1);
-    biny                                =   cfg.bins(2);
+    biny                                =   cfg.bins(end);
 else
     binx                                =   20;
     biny                                =   20;
@@ -98,6 +105,14 @@ end
 dim=2;
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 results                                 =   [];
+verify=isfield(cfg,'orbit_fit');
+if isfield(cfg,'verify'), verify=cfg.verify; end
+if verify
+    validateattributes(data,{'numeric'},{'real','finite','vector','nonempty'});
+    assert(~isfield(cfg,'orbit_fit') || strcmp(cfg.orbit_fit,'adaptive'),...
+        'MATLAB verification supports orbit_fit=adaptive.');
+    cfg.orbit_fit='adaptive';
+end
 
 [data,nodata]                           =   checkdatainteg(data,cfg,verbose);
 if nodata==1
@@ -124,6 +139,7 @@ assert(numit>=1 && numit==floor(numit),'Invalid iteration count.');
 assert(binx==biny && binx>=2,'Use equal bin counts for diagonal comparisons.');
 strength=5;
 if isfield(cfg,'perturbation'), strength=cfg.perturbation; end
+validateattributes(strength,{'numeric'},{'scalar','finite','real','nonnegative'});
 lo=min(data); hi=max(data);
 assert(hi>lo,'Constant signal.');
 edges=linspace(lo,hi,binx+1);
@@ -243,6 +259,9 @@ results.countorig                       =   countorig;
 results.counttrans                      =   counttrans;
 results.countsurr                       =   countsurr;
 results.histdiag                        =   histdiag;
+if verify
+    [results.orbits,results.rejected_bins]=nta_adaptive_orbits(data,results,cfg);
+end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 end
 function avg=transformed(space,h,reps,strength,edges)
@@ -264,9 +283,12 @@ for rep=1:reps
     points=nan(numel(idx),2);
     for k=1:numel(idx)
         if ~isfinite(J(1,1,k)), continue; end
-        R=strength*(2*rand(2,2,2)-1);
         d=delta(:,k);
-        A=eye(2)-J(:,:,k)-R(:,:,1)*d(1)-R(:,:,2)*d(2);
+        A=eye(2)-J(:,:,k);
+        if strength>0
+            R=strength*(2*rand(2,2,2)-1);
+            A=A-R(:,:,1)*d(1)-R(:,:,2)*d(2);
+        end
         if rcond(A)>eps
             points(k,:)=(z(:,idx(k))+A\d)';
         end
