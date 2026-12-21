@@ -2,10 +2,10 @@ function [results]=nta_timerev(data,cfg)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %Test for time reversibility. In conjunction with appropriate surrogates,
 %timerev can be used to test for nonlinearity (H0 = linear dynamics, alpha=0.05). 
-%See (xxx) for reference.
+%Forward increments standardized by the sample standard deviation.
 %   data:                           dataset, 1xN, double
 %CONFIGURATION STRUCTURE:
-%   cfg.lag:                        delay, 1x1, int, default: 1
+%   cfg.lag:                        positive delays, vector, default: 1
 %   cfg.numsurr:                    number of surrogates, 1x1, int, default: 100
 %   cfg.surrmode:
 %       mode==1                         random shuffling
@@ -20,9 +20,10 @@ function [results]=nta_timerev(data,cfg)
 %OUTPUT:
 %   results.cfg:                    configuration structure
 %   results.Qt:                     time reversibility statistic
+%   results.Qtsurr:                 one row per lag, one column per surrogate
 %   results.zstat:                  z-score of surrogate test
 %   results.sig:                    H0 rejected [1] or not [0] (two-sided)
-%   results.p:                      p-value
+%   results.p:                      empirical two-sided p-value per lag
 %DEPENDENCIES:
 %   surrogates
 %Author: Immo Weber, 2018
@@ -80,43 +81,26 @@ if nodata==1
 end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-sig                                 =   0;
-p                                   =   1;
-zstat                               =   0;
-x                                   =   flipud(data);
-cfgsurr.mode                        =   mode;
-cfgsurr.numit                       =   numit;
-x                                   =   zscore(x);
-reverseStr                          =   '';
-for q=1:length(lag)
-    Qtsurr                          =   [];
-    Qt(q)                           =   mean((diff(x,lag(q))).^3);%./mean((diff(x,lag(q))).^2);
-    if numsurr>0
-        for i=1:numsurr
-            resultstemp             =   nta_surrogates(x,cfgsurr);
-            temp                    =   resultstemp.surr;
-            temp                    =   zscore(temp);
-            Qtsurr(i)               =   mean((diff(temp,lag(q))).^3);%./mean((diff(temp,lag(q))).^2);
-            if verbose==1 
-            percentDone                     =   100 * i / numsurr;
-            msg                         =   sprintf('Percent done: %3.1f', percentDone);
-            fprintf([reverseStr, msg]);
-            reverseStr                  =   repmat(sprintf('\b'), 1, length(msg));
-            end
-        end
-        meansurr(q)                 =   mean(Qtsurr);
-        stdsurr(q)                  =   std(Qtsurr);
-        zstat(q)                    =   (Qt(q)-meansurr(q))./stdsurr(q);
-        if zstat(q)<-1.96 | zstat(q)>1.96
-            sig(q)                  =   1;            
-        end
-        p(q)                    =   2*normcdf(-abs(zstat(q)));
-        if p(q)>1
-            p(q)=1;
-        end
-    end
-    
+x=zscore(data(:));
+lag=lag(:)';
+assert(all(lag>=1 & lag==floor(lag) & lag<numel(x)),'Invalid lag.');
+cfgsurr=struct('mode',mode,'numit',numit,'verbose',0);
+stat=@(v,h) mean((v(1+h:end)-v(1:end-h)).^3);
+Qt=arrayfun(@(h) stat(x,h),lag);
+Qtsurr=zeros(numel(lag),numsurr);
+for i=1:numsurr
+    sample=nta_surrogates(x,cfgsurr);
+    temp=zscore(sample.surr);
+    Qtsurr(:,i)=arrayfun(@(h) stat(temp,h),lag)';
 end
+p=ones(size(lag));
+zstat=nan(size(lag));
+if numsurr>0
+    zstat=(Qt-mean(Qtsurr,2)')./std(Qtsurr,0,2)';
+    extreme=bsxfun(@ge,abs(Qtsurr),abs(Qt(:)));
+    p=(1+sum(extreme,2)')/(numsurr+1);
+end
+sig=p<0.05;
 %%%generate output structure%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 results.cfg                         =   cfg;
 results.Qt                          =   Qt;

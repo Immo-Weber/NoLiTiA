@@ -14,7 +14,8 @@ function [ results ] = nta_amutiembknn( data,cfg )
 %   cfg.verbose:                verbose level [1/0], 1x1, int, default: 1
 %OUTPUT:
 %   results.cfg:                configuration structure
-%   results.embAMI:             auto-Mutual information per time lag, 1xlag, double
+%   results.lags:               zero-based delays in samples
+%   results.embAMI:             auto-mutual information per time lag, in nats
 %   results.firstmin:           first minimum of embAMI
 %   results.AIS:                active information storage
 %DEPENDENCIES:
@@ -94,7 +95,7 @@ cfge.maxlag                     =   maxlag;
 cfge.metric                     =   metric;
 cfge.verbose                    =   verbose;
 reverseStr                      =   '';
-steps                           =   maxlag-1;
+steps                           =   maxlag;
 for i=1:maxlag
     cfge.lag                    =   i-1;
     [results]                   =   nta_MIdelayunimulti(data,cfge);
@@ -109,11 +110,11 @@ end
 
 
 firstmin                        =   diff(embAMI);
-firstmin                        =   find(firstmin>0,1,'first');
+firstmin                        =   find(firstmin(1:end-1)<0 & firstmin(2:end)>=0,1);
 %%%plot results%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 if plt==1
     figure
-    plot(embAMI,'color','r','linewidth',3)
+    plot(0:maxlag-1,embAMI,'color','r','linewidth',3)
     axis square
     xlabel('Lag [samples]','fontsize',12);
     ylabel('MI [nats]','fontsize',12)
@@ -125,13 +126,14 @@ end
 
 %%%generate output structure%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 results.cfg                     =   cfg;
+results.lags=0:maxlag-1;
 results.embAMI                  =   embAMI;
 if isempty(firstmin)==0
 results.firstmin                =   firstmin;
 else
     results.firstmin            =   NaN;
 end
-results.AIS                     =   embAMI(2);
+if maxlag>=2, results.AIS=embAMI(2); else, results.AIS=NaN; end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 end

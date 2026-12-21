@@ -6,6 +6,7 @@ function [results] = nta_upo( data,cfg )
 %CONFIGURATION STRUCTURE:
 %   cfg.tau:                            embedding delay, 1x1, int, default: 0
 %   cfg.numit:                          number of iterations for upo transform, 1x1, int, default: 200
+%   cfg.perturbation:                   tensor coefficient bound, default 5 (0 disables noise)
 %   cfg.bins:                           number of bins per dimension, 1x2, int, default: [20 20]
 %   cfg.numsurr:                        number of surrogates for statistics, 1x1, int, default: 0
 %   cfg.surrmode:                       type of surrogate:
@@ -58,7 +59,7 @@ if isfield(cfg,'numit')==1
 else
     numit                               =   200;
     if verbose==1
-        disp('No number of iterations specified. Assigning default: 10')
+        disp('No number of iterations specified. Assigning default: 200')
     end
 end
 if isfield(cfg,'bins')==1
@@ -118,12 +119,18 @@ if tau==0
 end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-countsurr                               =   1;
-statcount                               =   1;
-histdiag                                =   1;
-mid2                                    =   1;
-%% 
-%%%Phase space reconstruction%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+assert(tau>=1 && tau==floor(tau) && length(data)>4*tau,'Invalid delay.');
+assert(numit>=1 && numit==floor(numit),'Invalid iteration count.');
+assert(binx==biny && binx>=2,'Use equal bin counts for diagonal comparisons.');
+strength=5;
+if isfield(cfg,'perturbation'), strength=cfg.perturbation; end
+lo=min(data); hi=max(data);
+assert(hi>lo,'Constant signal.');
+edges=linspace(lo,hi,binx+1);
+centers=(edges(1:end-1)+edges(2:end))/2;
+mid={centers,centers};
+mid2=mid;
+countsurr=[];
 cfgs.dim                                =   dim;
 cfgs.tau                                =   tau;
 cfgs.it                                 =   0;
@@ -133,38 +140,9 @@ results                                 =   nta_phasespace(data,cfgs);
 space                                   =   results.embTS;
 %space=fliplr(space);%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-minval                                  =   min(space);
-maxval                                  =   max(space);
-N                                       =   length(space);
-steig                                   =   diff(space);
-
-%% 
-
-a                                       =   -5;
-b                                       =   5;
-transphasespace                         =   zeros(N-dim,dim);
-erg                                     =   horzcat(eye(dim-1),zeros(dim-1,1));
-
-for q=1:numit
-    for i=2:N-dim
-        an                              =   (inv(steig(i-1:i+dim-2,:))*steig(i:i+dim-1,1))';
-        an                              =   vertcat(an,erg);        
-        s                               =   an+((b-a).*rand(dim,dim)+a).*(sum(abs(space(i+1,:)-space(i,:))));
-        transphasespace(i,1:dim)        =   (inv(eye(dim,dim)-s)*(space(i+1,:)'-s*space(i,:)'))';
-    end
-    [counttranstemp,mid]                =   hist3(transphasespace(:,1:2),'edges',{minval:(maxval-minval)/(binx-1):maxval minval:(maxval-minval)/(biny-1):maxval});
-    counttransges(:,:,q)                =   100*(counttranstemp/(sum(counttranstemp(:))));
-    
-end
-counttrans                              =   nanmean(counttransges,3);
-[countorig,mid2]                        =   hist3(space(:,1:2),'edges',{minval:(maxval-minval)/(binx-1):maxval minval:(maxval-minval)/(biny-1):maxval});
-countorig                               =   100*(countorig/(sum(countorig(:))));
-cln2(1:ndims(countorig))                =   {'i'};
-    for i                               =   1:length(countorig)
-        cln2(1:ndims(countorig))        =   {i};
-        histdiag(i,1)                   =   countorig(cln2{:});
-        histdiag(i,2)                   =   counttrans(cln2{:});
-    end
+countorig=density(space,edges);
+counttrans=transformed(space,tau,numit,strength,edges);
+histdiag=[diag(countorig),diag(counttrans)];
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 if numsurr==0
        
@@ -184,14 +162,14 @@ if numsurr==0
         hold off
         figure        
         subplot(1,2,2)        
-        surf(mid{1,1}(:),mid{1,2}(:),counttrans,'EdgeAlpha',0);
+        surf(mid{1,1}(:),mid{1,2}(:),counttrans','EdgeAlpha',0);
         axis tight
         title('Transformed phase-space histogram')
         view(0,90)
         xlabel('X-Axis','fontsize',12)
         ylabel('Y-Axis','fontsize',12)
         subplot(1,2,1)
-        surf(mid2{1,1}(:),mid2{1,2}(:),countorig,'EdgeAlpha',0);
+        surf(mid2{1,1}(:),mid2{1,2}(:),countorig','EdgeAlpha',0);
         axis tight
         title('Original phase-space histogram')
         view(0,90)
@@ -203,8 +181,7 @@ if numsurr==0
 %% 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 elseif numsurr ~=0
-    counttransges                       =   [];
-    countsurr                           =   [];
+    countsurr=zeros(binx,biny,numsurr);
     cfgsurr.mode                        =   surrmode;
     cfgsurr.numit                       =   10;
     reverseStr                          =   '';
@@ -215,21 +192,7 @@ elseif numsurr ~=0
         results2                        =   nta_phasespace(imagev,cfgs);
         space2                          =   results2.embTS;
         %space2=fliplr(space2);%%%%%%%%%%%%%%%
-        N                               =   length(space2);
-        steig2                          =   diff(space2);
-        
-        transphasespace=zeros(N-2,dim,numit);
-        for q=1:numit
-            for i=2:N-dim
-                an                      =   (inv(steig2(i-1:i+dim-2,:))*steig2(i:i+dim-1,1))';
-                an                      =   vertcat(an,erg);
-                s                       =   an+((b-a).*rand(dim,dim)+a).*(sum(abs(space2(i+1,:)-space2(i,:))));
-                transphasespace(i,1:dim)=   (inv(eye(dim,dim)-s)*(space2(i+1,:)'-s*space2(i,:)'))';
-            end
-            [counttranssurr,mid]        =   hist3(transphasespace(:,1:2),'edges',{minval:(maxval-minval)/(binx-1):maxval minval:(maxval-minval)/(biny-1):maxval});
-            counttransges(:,:,q)        =   100*(counttranssurr/(sum(counttranssurr(:))));
-        end
-        countsurr(:,:,surrv)            =   nanmean(counttransges,3);
+        countsurr(:,:,surrv)=transformed(space2,tau,numit,strength,edges);
         if verbose==1 
         percentDone                     =   100 * surrv / numsurr;
         msg                             =   sprintf('Percent done: %3.1f', percentDone);
@@ -241,16 +204,12 @@ elseif numsurr ~=0
    
     %% 
     countsurr                           =   single(countsurr);
-    meancountsurr                       =   nanmean(countsurr,dim+1);
-    stdcountsurr                        =   nanstd(countsurr,0,dim+1);
+    meancountsurr                       =   mean(countsurr,dim+1);
+    stdcountsurr                        =   std(countsurr,0,dim+1);
     statcount                           =   (counttrans-meancountsurr)./stdcountsurr;
-    statcount(counttrans==0 | stdcountsurr==0)=0;
+    statcount(stdcountsurr==0)=NaN;
     
-    cln2(1:ndims(statcount))            =   {'i'};
-    for i=1:length(statcount)
-        cln2(1:ndims(statcount))        =   {i};
-        histdiagzscores(i)              =   statcount(cln2{:});
-    end
+    histdiagzscores=diag(statcount)';
     results.histdiagzscores             =   histdiagzscores;
     results.statcount                   =   statcount;
     if plt==1
@@ -268,7 +227,7 @@ elseif numsurr ~=0
         set(gca,'YTickLabel',b,'FontName','Times','fontsize',18)
         hold off        
         figure
-        surf(mid{1,1}(:),mid{1,2}(:),statcount,'EdgeAlpha',0);
+        surf(mid{1,1}(:),mid{1,2}(:),statcount','EdgeAlpha',0);
         view(0,90)
         axis tight
     end
@@ -276,7 +235,8 @@ end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 %%%generate output structure%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-results.cfg                             =   cfg;
+cfg.tau=tau;
+results.cfg=cfg;
 results.cfg.mid2                        =   mid2;
 results.bincenters                      =   mid;
 results.countorig                       =   countorig;
@@ -284,4 +244,42 @@ results.counttrans                      =   counttrans;
 results.countsurr                       =   countsurr;
 results.histdiag                        =   histdiag;
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+end
+function avg=transformed(space,h,reps,strength,edges)
+% So et al. (1997), equations 1, 3, 4 and 20, applied to the h-step map.
+z=space';
+idx=1+h:size(z,2)-2*h;
+delta=z(:,idx+h)-z(:,idx);
+J=nan(2,2,numel(idx));
+for k=1:numel(idx)
+    i=idx(k);
+    X=[z(:,i-h)-z(:,i),delta(:,k)];
+    Y=[-delta(1,k),z(1,i+2*h)-z(1,i+h)];
+    if rcond(X)>eps
+        J(:,:,k)=[Y/X;1 0];
+    end
+end
+avg=zeros(numel(edges)-1);
+for rep=1:reps
+    points=nan(numel(idx),2);
+    for k=1:numel(idx)
+        if ~isfinite(J(1,1,k)), continue; end
+        R=strength*(2*rand(2,2,2)-1);
+        d=delta(:,k);
+        A=eye(2)-J(:,:,k)-R(:,:,1)*d(1)-R(:,:,2)*d(2);
+        if rcond(A)>eps
+            points(k,:)=(z(:,idx(k))+A\d)';
+        end
+    end
+    avg=avg+density(points,edges)/reps;
+end
+end
 
+function p=density(points,edges)
+n=numel(edges)-1;
+[~,bins]=histc(points,edges,1);
+bins(bins==n+1)=n;
+valid=all(bins>0,2);
+assert(any(valid),'No valid points in the histogram range.');
+p=100*accumarray(bins(valid,:),1,[n n])/sum(valid);
+end

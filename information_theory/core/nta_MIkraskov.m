@@ -13,7 +13,7 @@ function [ results ] = nta_MIkraskov( data1,data2,cfg )
 %   cfg.verbose:                    verbose level [1/0], 1x1, int, default: 1
 %OUTPUT:
 %   results.cfg:                    configuration structure
-%   results.MI:                     Mutual information, 1x1, double
+%   results.MI:                     Mutual information in nats, 1x1, double
 %   results.lMI:                    Local mutual information , 1xN, double
 %DEPENDENCIES:
 %   amutibin, phasespace, neighsearch
@@ -55,9 +55,10 @@ else
     end
 end
 %%%embedding of time series%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+assert(numel(data1)==numel(data2),'Inputs must share a time axis.');
+cfgami.plt=0;
+cfgami.verbose=verbose;
 if taus(1)==0
-    cfgami.plt                      =   0;
-    cfgami.verbose                  =   verbose;
     [resultsami1]                   =   nta_amutibin( data1,cfgami);
     taus(1)                         =   resultsami1.firstmin;
 end
@@ -74,29 +75,15 @@ cfgs2.dim                           =   dims(2);
 cfgs2.tau                           =   taus(2);
 cfgs2.verbose                       =   verbose;
 
-minlengthPS                         =   min([length(data1)-(taus(1)*dims(1)*((dims(1)-1)/dims(1)))  length(data2)-(taus(2)*dims(2)*((dims(2)-1)/dims(2)))]);
-results1                            =   nta_phasespace(data1,cfgs1);
-space1                              =   results1.embTS(1:minlengthPS,:);
-results2                            =   nta_phasespace(data2,cfgs2);
-space2                              =   results2.embTS(1:minlengthPS,:);
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-combspace                           =   horzcat(space1,space2);
-N                                   =   size(combspace,1);
-
-sumdistges                          =   nta_neighsearch(combspace,[1:N]',metric);
-sumdistges                          =   sort(sumdistges);
-%%%maximum distances for combined phase space used to project to marginal
-%%%spaces%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-distance1                           =   repmat(sumdistges(mass+1,:),minlengthPS,1);
-
-sumdist1                            =   nta_neighsearch(space1,[1:N]',metric);
-sumdist2                            =   nta_neighsearch(space2,[1:N]',metric);
-
-numdata1                            =   sum(sumdist1<distance1);
-numdata2                            =   sum(sumdist2<distance1);
-lMI                                 =   psi(mass)-(psi(numdata1+1)+psi(numdata2+1))+psi(N);
-MI                                  =   psi(mass)-sum(psi(numdata1+1)+psi(numdata2+1))/N+psi(N);
-
+results1=nta_phasespace(data1,cfgs1);
+results2=nta_phasespace(data2,cfgs2);
+% Backward embeddings share their last timestamp.
+N=min(size(results1.embTS,1),size(results2.embTS,1));
+space1=results1.embTS(end-N+1:end,:);
+space2=results2.embTS(end-N+1:end,:);
+lMI=nta_ksg_local(space1,space2,mass,metric);
+MI=mean(lMI);
+cfg.taus=taus;
 %%%generate output structure%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 results.cfg                         =   cfg;
 results.MI                          =   MI;

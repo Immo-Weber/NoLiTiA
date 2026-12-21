@@ -53,36 +53,26 @@ if mode==1
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 %%%phase randomization%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-elseif mode==2 | mode==3
-    
-    
-    complfft=fft(data);
-    amplitude=sqrt(real(complfft).^2+imag(complfft).^2);
-    phase=atan2(imag(complfft),real(complfft));
-    shu=rand(length(phase),1)*2*pi;
-    re = amplitude .* cos(shu);
-    im = amplitude .* sin(shu);
-    F = re + 1i*im;
+elseif mode==2 || mode==3
+    % Preserve DC, the even-length Nyquist bin and conjugate symmetry.
+    n=numel(data);
+    spectrum=fft(data);
+    positive=(2:floor((n+1)/2))';
+    F=spectrum;
+    F(positive)=abs(spectrum(positive)).*exp(2i*pi*rand(size(positive)));
+    F(n+2-positive)=conj(F(positive));
     surr=real(ifft(F));
-    %%
-%%%Amplitude adjustement%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     if mode==3
-        [~,~,rankD]=unique(data);
-        
-        for i=1:numit
-            
-            surr=sort(surr);
-            surr=surr(rankD);            
-            complfftsurr=fft(surr);
-            phase=atan2(imag(complfftsurr),real(complfftsurr));
-            resurr=amplitude.*cos(phase);
-            imsurr=amplitude.*sin(phase);
-            Fsurr = resurr + 1i*imsurr;
-            surr=real(ifft(Fsurr));
-            
+        sorted=sort(data);
+        for iteration=0:numit
+            if iteration>0
+                F=abs(spectrum).*exp(1i*angle(fft(surr)));
+                surr=real(ifft(F));
+            end
+            [~,order]=sort(surr);
+            surr(order)=sorted;
         end
     end
-%%%flipped surrogates%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%    
 elseif mode==4
     out = randperm(length(data),1);
     surr=data;

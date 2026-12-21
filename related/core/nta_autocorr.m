@@ -7,7 +7,7 @@ function [ Rmm] = nta_autocorr(data,cfg )
 %OUTPUT:
 %   Rmm: one-sided autocorrelation as a function of temporal lag in samples
 %DEPENDENCIES:
-%   xcorr
+%   nta_crosscorr
 %Author: Immo Weber, 2018
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 if isfield(cfg,'lag')==1

@@ -1,6 +1,7 @@
 function [results] = nta_nolitia_cbpa(data1,data2,cfg)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 verbose=1;
+if isfield(cfg,'verbose'), verbose=cfg.verbose; end
 method=cfg.method;
 outputvar=cfg.outputvar;
 if isfield(cfg,'numperm')==1
@@ -42,7 +43,7 @@ end
 if isfield(cfg,'maxcluster')==1
     maxcluster=cfg.maxcluster;
 else
-    maxcluster='sicec';
+    maxcluster='sumt';
     %     if verbose==1
     %         disp('No alpha level specified! Assigning default: 0.05')
     %     end
@@ -59,185 +60,33 @@ end
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 numdatasets=length(data1);
-slowco=0;
-hasIPT = license('test', 'image_toolbox');
-avIPT= license('checkout','image_toolbox');
-if hasIPT==0 | avIPT==0
-    warning('No Image Processing Toolbox available! Using slower alternative...')
-    slowco=1;
-end
-     
-    for numvar=1:length(vars)
-        h = waitbar(0,'Computing cluster statistics...');
-        extrData1=[];
-        extrData2=[];
-        mdata1=[];
-        mdata2=[];
-        nopos=0;
-        noneg=0;
-        for dataset=1:numdatasets
-            n1(dataset)=size(data1{dataset}.methods(ismember({data1{dataset}.methods.methodnames},method)).results,2);
-            n2(dataset)=size(data2{dataset}.methods(ismember({data2{dataset}.methods.methodnames},method)).results,2);
-            
-            for numrep=1:n1                
-                extrData1(dataset,numrep,:,:)=getfield(data1{dataset}.methods(ismember({data1{dataset}.methods.methodnames},method)).results{numrep}{vars(numvar)},outputvar);
-            end
-            
-            for numrep=1:n2                
-                extrData2(dataset,numrep,:,:)=getfield(data2{dataset}.methods(ismember({data2{dataset}.methods.methodnames},method)).results{numrep}{vars(numvar)},outputvar);
-            end
-            
-            if numdatasets>1
-                mdata1(dataset,:,:)=squeeze(mean(extrData1(dataset,:,:,:),2));
-                mdata2(dataset,:,:)=squeeze(mean(extrData2(dataset,:,:,:),2));
-                ndata=numdatasets;
-            else
-                mdata1=squeeze(extrData1(dataset,:,:,:));
-                mdata2=squeeze(extrData2(dataset,:,:,:));
-                ndata=n1;
-            end
-            
-        end
- %%       
-        [resorig] = nta_nolitia_t_values(mdata1,mdata2,1,ndata);
-        t_orig(numvar,:,:)=squeeze(resorig.stat);
-        critval = [tinv(clustalpha/2,ndata-1),tinv(1-clustalpha/2,ndata-1)];
-        thr_orig_pos(numvar,:,:)=squeeze(t_orig(numvar,:,:)>critval(2));
-        thr_orig_neg(numvar,:,:)=squeeze(t_orig(numvar,:,:)<critval(1));
-        
-  if slowco~=1      
-         CC = bwconncomp(squeeze(thr_orig_pos(numvar,:,:)),4);
-  else
-         [CC]=connsets7(squeeze(thr_orig_pos(numvar,:,:)));
-  end
-
-        if isempty(CC.PixelIdxList)==0
-            if strcmpi(maxcluster,'sizec')==1
-                numPixels = cellfun(@numel,CC.PixelIdxList);
-                [~,idx_orig] = max(numPixels);
-                orig_la_cl_t_pos(numvar)=sum(t_orig(numvar,CC.PixelIdxList{idx_orig}));
-                id_largest_cluster_pos{numvar}=CC.PixelIdxList{idx_orig};
-            elseif strcmpi(maxcluster,'sumt')==1
-                [orig_la_cl_t_pos{numvar},id_largest_cluster_pos{numvar}]=sum_t_cluster(CC.PixelIdxList,t_orig(numvar,:));
-            end
-        else
-            nopos=1;
-        end
-        if slowco~=1
-            CC = bwconncomp(squeeze(thr_orig_neg(numvar,:,:)),4);
-        else
-            [CC]=connsets7(squeeze(thr_orig_neg(numvar,:,:)));
-        end
-
-        
-        if isempty(CC.PixelIdxList)==0
-            if strcmpi(maxcluster,'sizec')==1
-                numPixels = cellfun(@numel,CC.PixelIdxList);
-                [~,idx_orig] = max(numPixels);
-                orig_la_cl_t_neg(numvar)=sum(t_orig(numvar,CC.PixelIdxList{idx_orig}));
-                id_largest_cluster_neg{numvar}=CC.PixelIdxList{idx_orig};
-            elseif strcmpi(maxcluster,'sumt')==1
-                
-                [orig_la_cl_t_neg{numvar},id_largest_cluster_neg{numvar}]=sum_t_cluster(CC.PixelIdxList,abs(t_orig(numvar,:)));
-            end
-            
-        else
-            noneg=1;
-        end
-        
-        if nopos==1 & noneg==1
-            disp('no clusters found!')
-            close(h)
-            continue
-        end   
-        
-      
-       
-      %%  
-      tempsurr=[mdata1;mdata2];
-        [~, rand_outp] = sort(rand(numperm,2*ndata),2);
-      surr_la_cl_t_pos=NaN(length(vars),numperm);
-      surr_la_cl_t_neg=NaN(length(vars),numperm);
-        
-      for permi=1:numperm
-          
-          tempsurr=tempsurr(rand_outp(permi,:),:,:);
-          
-          [ressurr]=nta_nolitia_t_values(tempsurr(1:ndata,:,:),tempsurr(ndata+1:end,:,:),1,ndata);
-          t_surr=squeeze(ressurr.stat);
-          
-
-          
-          if slowco~=1
-              CC = bwconncomp(squeeze(t_surr>critval(2)),4);
-          else
-              [CC]=connsets7(squeeze(t_surr>critval(2)));
-          end
-
-          
-          if isempty(CC.PixelIdxList)==0
-              if strcmpi(maxcluster,'sizec')==1
-                  numPixels = cellfun(@numel,CC.PixelIdxList);
-                  [~,idx] = max(numPixels);
-                  surr_la_cl_t_pos(numvar,permi)=sum(t_surr(CC.PixelIdxList{idx}));
-              elseif strcmpi(maxcluster,'sumt')==1
-                  [tempc,~]=sum_t_cluster(CC.PixelIdxList,t_surr);
-                  surr_la_cl_t_pos(numvar,permi)=tempc(1);
-              end
-              
-          else
-              surr_la_cl_t_pos(numvar,permi)=NaN;
-          end
-          
-          if slowco~=1
-              CC = bwconncomp(squeeze(t_surr<critval(1)),4);
-          else
-              [CC]=connsets7(squeeze(t_surr<critval(1)));
-          end
-
-          
-          if isempty(CC.PixelIdxList)==0
-              if strcmpi(maxcluster,'sizec')==1
-                  numPixels = cellfun(@numel,CC.PixelIdxList);
-                  [~,idx] = max(numPixels);
-                  surr_la_cl_t_neg(numvar,permi)=sum(t_surr(CC.PixelIdxList{idx}));
-              elseif strcmpi(maxcluster,'sumt')==1
-                  [tempc,~]=sum_t_cluster(CC.PixelIdxList,abs(t_surr));
-                  surr_la_cl_t_neg(numvar,permi)=tempc(1);
-              end
-          else
-              surr_la_cl_t_neg(numvar,permi)=NaN;
-          end
-          
-          
-          waitbar(permi/numperm,h)
-      end
-        close(h)
-        
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-        if nopos==0  
-            for numclusters=1:length(orig_la_cl_t_pos{numvar})
-            results.pos_cluster(numvar).p(numclusters)=2.*size(find(surr_la_cl_t_pos(numvar,:)>orig_la_cl_t_pos{numvar}(numclusters)),2)/numperm;
-            if results.pos_cluster(numvar).p(numclusters)>1
-                results.pos_cluster(numvar).p(numclusters)=1;
-            end
-            results.pos_cluster(numvar).ids{numclusters}=id_largest_cluster_pos{numvar}{numclusters};
-            results.pos_cluster(numvar).sig(numclusters)=results.pos_cluster(numvar).p(numclusters)<alpha;
-            end
-        end
-        if noneg==0   
-            for numclusters=1:length(orig_la_cl_t_neg{numvar})
-            results.neg_cluster(numvar).p(numclusters)=2.*size(find(surr_la_cl_t_neg(numvar,:)>orig_la_cl_t_neg{numvar}(numclusters)),2)/numperm;
-            if results.neg_cluster(numvar).p(numclusters)>1
-                results.neg_cluster(numvar).p(numclusters)=1;
-            end
-            results.neg_cluster(numvar).ids{numclusters}=id_largest_cluster_neg{numvar}{numclusters};
-            results.neg_cluster(numvar).sig(numclusters)=results.neg_cluster(numvar).p(numclusters)<alpha;
-            end
-        end
-        results.averages(:,1,numvar)=squeeze(mean(mdata1,1));
-        results.averages(:,2,numvar)=squeeze(mean(mdata2,1));
+assert(numdatasets==numel(data2),'Paired samples required.');
+assert(any(strcmpi(maxcluster,{'sizec','sumt'})),'Invalid cluster statistic.');
+for numvar=1:numel(vars)
+    a=observations(data1,method,vars(numvar),outputvar);
+    b=observations(data2,method,vars(numvar),outputvar);
+    n=size(a,1);
+    observed=nta_nolitia_t_values(a,b,1,n);
+    threshold=tinv(1-clustalpha/2,n-1);
+    [pos,posIds]=clusters(squeeze(observed.stat),threshold,maxcluster);
+    [neg,negIds]=clusters(-squeeze(observed.stat),threshold,maxcluster);
+    if numvar==1
+        signs=1-2*(rand(n,numperm)<0.5);
     end
+    null=zeros(1,numperm);
+    delta=a-b;
+    for k=1:numperm
+        shuffled=bsxfun(@times,delta,signs(:,k));
+        t=nta_nolitia_t_values(shuffled,zeros(size(delta)),1,n);
+        values=squeeze(t.stat);
+        null(k)=max([0,clusters(values,threshold,maxcluster), ...
+                         clusters(-values,threshold,maxcluster)]);
+    end
+    results.pos_cluster(numvar)=evaluate(pos,posIds,null,alpha);
+    results.neg_cluster(numvar)=evaluate(neg,negIds,null,alpha);
+    results.averages(:,1,numvar)=reshape(mean(a,1),[],1);
+    results.averages(:,2,numvar)=reshape(mean(b,1),[],1);
+end
     results.cfg=cfg;
     
     
@@ -277,16 +126,53 @@ end
 end
 
 
-%% %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-function [min_max_sum_t,min_max_ind_t]=sum_t_cluster(indx,tges)
-res_sum_t=NaN(1,length(indx));
-for i=1:length(indx)
-    res_sum_t(i)=sum(tges(indx{i}));
+
+function out=observations(group,method,var,field)
+for i=1:numel(group)
+    methods=group{i}.methods;
+    records=methods(strcmp({methods.methodnames},method)).results;
+    samples=cell(1,numel(records));
+    for r=1:numel(records)
+        v=records{r}{var}.(field);
+        if isvector(v), v=v(:); end
+        samples{r}=reshape(v,1,size(v,1),size(v,2));
+    end
+    values=cat(1,samples{:});
+    if numel(group)==1
+        out=values;
+    else
+        out(i,:,:)=mean(values,1);
+    end
 end
-% [min_max_sum_t,ind_t]=max(res_sum_t);
-[min_max_sum_t,ind_t]=sort(res_sum_t,'descend');
-min_max_ind_t=indx(ind_t);
 end
 
+function [scores,ids]=clusters(t,threshold,mode)
+mask=t>threshold;
+if ~any(mask(:))
+    scores=[]; ids={}; return
+end
+if isvector(mask)
+    edges=diff([false;mask(:);false]);
+    ids=arrayfun(@(a,b) a:b,find(edges==1),find(edges==-1)-1,'UniformOutput',false);
+elseif exist('bwconncomp','file')
+    cc=bwconncomp(mask,4);
+    ids=cc.PixelIdxList;
+else
+    cc=connsets7(mask);
+    ids=cc.PixelIdxList;
+end
+ids=reshape(ids,1,[]);
+if strcmpi(mode,'sizec')
+    scores=cellfun(@numel,ids);
+else
+    scores=cellfun(@(idx) sum(t(idx)),ids);
+end
+[scores,order]=sort(scores,'descend');
+ids=ids(order);
+end
 
-
+function out=evaluate(scores,ids,null,alpha)
+out.ids=ids;
+out.p=arrayfun(@(s) (1+sum(null>=s))/(numel(null)+1),scores);
+out.sig=out.p<alpha;
+end

@@ -79,23 +79,9 @@ end
 
 results.embTS=horzcat(data,results.embTS);
 results.embTS=results.embTS(1:end-(maxlag-lag-1),:);
-N=size(results.embTS,1);
 
-sumdistges=nta_neighsearch(results.embTS,[1:N]',metric);
-sumdistges=sort(sumdistges);
-%%%maximum distances for combined phase space used to project to marginal
-%%%spaces%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-sumdistges=repmat(sumdistges(mass+1,:),N,1);
-
-sumdist1=nta_neighsearch(results.embTS(:,1),[1:N]',metric);
-sumdist2=nta_neighsearch(results.embTS(:,2:end),[1:N]',metric);
-
-numdata1=sum(sumdist1<sumdistges);
-numdata2=sum(sumdist2<sumdistges);
-
-results.lMI=psi(mass)-(psi(numdata1+1)+psi(numdata2+1))+psi(N);
-results.MI=psi(mass)-sum(psi(numdata1+1)+psi(numdata2+1))/N+psi(N);
-
+results.lMI=nta_ksg_local(results.embTS(:,1),results.embTS(:,2:end),mass,metric);
+results.MI=mean(results.lMI);
 %%%generate output structure%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 results.cfg=cfg;
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

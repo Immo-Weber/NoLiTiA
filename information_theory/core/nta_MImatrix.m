@@ -30,32 +30,13 @@ end
 if isfield(cfg,'mode')==1
     mode                            =   cfg.mode;
 else
-    mode                            =   'bin';
+    mode='bin';
 end
-if isfield(cfg,'numbin')==1
-numbin                              =   cfg.numbin;
-else
-    numbin                          =   0;
-if verbose==1
-    disp('No number of bins specified! Assigning default: 0')
-end
-end
-if isfield(cfg,'mass')==1
-mass                                =   cfg.mass;
-else
-    mass                            =   4;
-end
-
-if isfield(cfg,'dims')==1
-dims                                =   cfg.dims;
-else
-    dims                            =   [2 2];
-end
-
-if isfield(cfg,'taus')==1
-taus                                =   cfg.taus;
-else
-    taus                            =   [1 1];
+numcol=size(data,2);
+if strcmp(mode,'nn')
+    if ~isfield(cfg,'taus'), cfg.taus=[1 1]; end
+    if ~isfield(cfg,'dims'), cfg.dims=[2 2]; end
+    if ~isfield(cfg,'mass'), cfg.mass=4; end
 end
 if isfield(cfg,'plt')==1
 plt                                 =   cfg.plt;
@@ -63,50 +44,26 @@ else
     plt                             =   1;
 end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-numcol                              =   size(data,2);
-reverseStr                          =   '';
-steps                               =   size(data,2)*size(data,2);
-k                                   =   1;
-MIma                                =   zeros(size(data,2));
-
-if strcmp(mode,'nn')==1
-    cfgnn.mass                      =   mass;
-    cfgnn.dims                      =   dims;
-    cfgnn.taus                      =   taus;
-    cfgnn.verbose                   =   verbose;
-    for i=1:size(data,2)
-        for j=1:size(data,2)
-            resultsnn               =   nta_MIkraskov( data(:,i),data(:,j),cfgnn );
-            
-            
-            MIma(i,j)               =   resultsnn.MI;
-            percentDone             =   100 * k / steps;
-            msg                     =   sprintf('Percent done: %3.1f', percentDone); 
-            fprintf([reverseStr, msg]);
-            reverseStr              =   repmat(sprintf('\b'), 1, length(msg));
-            k=k+1;
+MImaabs=zeros(numcol);
+denominator=zeros(numcol);
+for i=1:numcol
+    for j=1:numcol
+        if strcmp(mode,'nn')
+            pair=nta_MIkraskov(data(:,i),data(:,j),cfg);
+        elseif strcmp(mode,'bin')
+            pair=nta_MIbin(data(:,i),data(:,j),cfg);
+            denominator(i,j)=pair.Hx+pair.Hy;
+        else
+            error('Unknown MI mode.');
         end
-    end
-    
-elseif strcmp(mode,'bin')==1
-    cfgbin.numbin                   =   numbin;
-    cfgbin.verbose                  =   verbose;
-    for i=1:size(data,2)
-        for j=1:size(data,2)
-            resultsbin              =   nta_MIbin(data(:,i),data(:,j),cfgbin);
-            MIma(i,j)               =   resultsbin.MI;
-            percentDone             =   100 * k / steps;
-            msg                     =   sprintf('Percent done: %3.1f', percentDone); 
-            fprintf([reverseStr, msg]);
-            reverseStr              =   repmat(sprintf('\b'), 1, length(msg));
-            k=k+1;
-        end
+        MImaabs(i,j)=pair.MI;
     end
 end
-
-MImaabs                             =   MIma;
-temp                                =   meshgrid(diag(MIma))+meshgrid(diag(MIma))';
-MIma                                =   (size(MIma,2)*MIma./temp);
+if strcmp(mode,'nn')
+    % Preserve the legacy self-MI scaling for nearest neighbours.
+    denominator=bsxfun(@plus,diag(MImaabs),diag(MImaabs)');
+end
+MIma=2*MImaabs./denominator;
 %%%plot results%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 if plt==1
     imagesc(1:numcol,1:numcol,MIma)
