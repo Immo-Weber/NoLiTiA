@@ -18,7 +18,7 @@ function [results]=nta_ragwitz(data,cfg)
 %   results.cfg:                        configuration structure
 %   results.tauopt:                     optimum tau
 %   results.dimopt:                     optimum dimension
-%   results.rmspe:                      mean squared prediction error normalized to standard deviation of data
+%   results.rmspe:                      root mean squared prediction error normalized to standard deviation of data
 %   results.prges:                      first rows: predicted values, second rows: original values ,2xdimsxtaus
 %DEPENDENCIES:
 %   autocorr, phasespace, neighsearch
@@ -90,9 +90,9 @@ end
 if isfield(cfg,'th')==1
     th                                  =   cfg.th;
 else
-    th                                  =   0;
+    th=hor;
     if verbose==1
-        disp('No Theiler window specified! Assigning defaults: 0')
+        disp('No Theiler window specified! Assigning defaults: prediction horizon')
     end
 end
 if isfield(cfg,'metric')==1
@@ -124,10 +124,8 @@ end
 nn                                      =   1;
 cfgac                                   =   [];
 [a]                                     =   nta_autocorr(data,cfgac);
-if th==0
-    th                                  =   find(a<0,1,'first');
-end
-zerocr                                  =   find(a<=1/exp(1),1,'first');
+zerocr=find(a<=1/exp(1),1,'first')-1;
+if isempty(zerocr), zerocr=length(a); end
 
 if strcmp(mode,'samples')==1
     tauvec                              =   taus;
@@ -136,15 +134,14 @@ else
     tauvec                              =   ceil(taus.*zerocr);
 end
 
-maxn                                    =   length(data)-(tauvec(end)*dims(end)*((dims(end)-1)/dims(end)));
-if maxn<numran
-    numran                              =   maxn-1;
-end
-if numran==0
-    out                                 =   1:maxn-hor;
-    numran                              =   length(out);
+maxn=length(data)-max(tauvec)*(max(dims)-1);
+available=maxn-hor;
+assert(available>mass && std(data)>0,'Insufficient observations for prediction.');
+if numran==0 || numran>=available
+    out=1:available;
+    numran=available;
 else
-    out                                 =   randperm(maxn-hor,numran);
+    out=randperm(available,numran);
 end
 tauvec                                  =   unique(tauvec);
 reverseStr                              =   '';
@@ -165,13 +162,16 @@ for jj=1:length(dims)
         spacetemp                       =   space(1:end-hor,:);
         
         distance                        =   nta_neighsearch(spacetemp,out',metric);
-        [~,index]                       =   sort(distance);
-        index                           =   (index(2:mass+1,:))';
+        excluded=abs(bsxfun(@minus,(1:available)',out))<=th;
+        assert(all(sum(~excluded,1)>=mass),'Theiler window leaves too few neighbours.');
+        distance(excluded)=Inf;
+        [~,index]=sort(distance,1);
+        index=index(1:mass,:)';
         
         for i=1:numran
             pr(i,1)                     =   sum(space(index(i,:)+hor,1))./mass;
         end
-        rmspe(jj,qq)                    =   (sum((pr-orig).^2)/numran)/std(data);
+        rmspe(jj,qq)=sqrt(mean((pr-orig).^2))/std(data,1);
         prges{1,jj,qq}                  =   pr;
         prges{2,jj,qq}                  =   orig;
         nn                              =   nn+1;
@@ -188,7 +188,7 @@ for jj=1:length(dims)
         end
     end
 end
-[a,b]                                   =   find(rmspe==min(min(rmspe)));
+[a,b]                                   =   find(rmspe==min(rmspe(:)),1);
 prges{3,1,1}                            =   prges{1,a,b};
 prges{4,1,1}                            =   prges{2,a,b};
 dimopt                                  =   dims(a);

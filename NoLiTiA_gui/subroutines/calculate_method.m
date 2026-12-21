@@ -271,6 +271,10 @@ elseif handles.method==19
         handles.record{length(handles.record)+1}=['cfg.tau=' num2str(handles.tau(1)) ';'];
         handles.record{length(handles.record)+1}='[results] = nta_upo( handles.data(:,1),cfg );';
     end
+elseif handles.method==20
+    handles=nta_analysis_main(handles,'nta_upo');
+elseif handles.method==36
+    handles=nta_analysis_main(handles,'nta_recurrence_distribution');
 elseif handles.method==31
     axes(handles.axes4);
     prompt = {'Neighbourhood-Size:','Recurrence Rate:','Min-Lenght of Diag. Lines(DET):','Min-Lenght of Vert. Lines(LAM):','Min/Max of Recurrence Periods:','Only next Neighbour?:' 'Normalize  Recurrence Periods?:','Distance Norm'};

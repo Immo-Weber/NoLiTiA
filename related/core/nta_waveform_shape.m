@@ -1,4 +1,4 @@
-function [results]=nta_waveform_shape_final(data,cfg)
+function [results]=nta_waveform_shape(data,cfg)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %This function calculates sharpness and steepness measures to characterize
 %waveform shapes (Cole et al., 2017).
@@ -44,110 +44,52 @@ else
     width=0.005;
 end
 
-if fs*width<1
-    width=1/fs;
-    warning('width too small! Setting to 1/fs.')
-    results.width='NaN';
+offset=max(1,round(fs*width));
+data=zscore(data(:));
+filtered=data;
+if any(freq~=0)
+    [b,a]=butter(4,2*freq/fs,'bandpass');
+    filtered=filtfilt(b,a,data);
 end
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-hasSPT = license('test', 'signal_toolbox');
-if hasSPT==1
-    
-    data=zscore(data)';
-    k=1;
-    g=1;
-    
-    if freq~=0
-        [b,a]=butter(4,[2*freq(1)/fs 2*freq(2)/fs],'bandpass');
-        data_filt=filtfilt(b,a,data);
+% Adjacent crossings bound a complete positive or negative half-cycle.
+crossings=find(diff(filtered>=0)~=0);
+peaks=[];
+troughs=[];
+for k=1:numel(crossings)-1
+    segment=crossings(k)+1:crossings(k+1);
+    positive=filtered(segment(1))>=0;
+    if positive
+        [~,j]=max(data(segment));
     else
-        data_filt=data;
+        [~,j]=min(data(segment));
     end
-    
-    %find turning points
-    datadiff = diff(sign(data_filt));
-    indx_rise_up = find(datadiff>0);
-    indx_fall_down = find(datadiff<0);
-    l_peaks_throughs=min([length(indx_rise_up) length(indx_fall_down)]);
-    %determine if peak or through comes first
-    [~,ind]=min([indx_rise_up(1) indx_fall_down(1)]);
-    
-    if ind==1
-        
-        for extrema=1:l_peaks_throughs-1
-            [temp0 temp1]=max(data(indx_rise_up(extrema):indx_fall_down(extrema)));
-            if temp1+indx_rise_up(extrema)-1-(fs*width)>0 & temp1+indx_rise_up(extrema)-1+(fs*width)<length(data)
-                ind_max_p(k)=temp1+indx_rise_up(extrema)-1;
-                max_p(k)=temp0;
-                k=k+1;
-            end
-            [temp0 temp1]=min(data(indx_fall_down(extrema):indx_rise_up(extrema+1)));
-            if temp1+indx_fall_down(extrema)-1-(fs*width)>0 & temp1+indx_rise_up(extrema+1)-1+(fs*width)<length(data)
-                ind_min_p(g)=temp1+indx_fall_down(extrema)-1;
-                min_p(g)=temp0;
-                g=g+1;
-            end
-        end
-        
-    elseif ind==2
-        
-        for extrema=1:l_peaks_throughs-1
-            [temp0 temp1]=max(data(indx_rise_up(extrema):indx_fall_down(extrema+1)));
-            if temp1+indx_rise_up(extrema)-1-(fs*width)>0 & temp1+indx_fall_down(extrema+1)-1+(fs*width)<length(data)
-                ind_max_p(k)=temp1+indx_rise_up(extrema)-1;
-                max_p(k)=temp0;
-                k=k+1;
-            end
-            [temp0 temp1]=min(data(indx_fall_down(extrema):indx_rise_up(extrema)));
-            if temp1+indx_fall_down(extrema)-1-(fs*width)>0 & temp1+indx_fall_down(extrema)-1+(fs*width)<length(data)
-                ind_min_p(g)=temp1+indx_fall_down(extrema)-1;
-                min_p(g)=temp0;
-                g=g+1;
-            end
-        end
-        
+    i=segment(j);
+    if i<=offset || i+offset>numel(data), continue; end
+    if positive
+        peaks(end+1)=i;
+    else
+        troughs(end+1)=i;
     end
-    
-    peak_sharpness=mean(((max_p-data(ind_max_p-(fs*width)))+(max_p-data(ind_max_p+(fs*width))))/2);
-    through_sharpness=mean(((-min_p+data(ind_min_p-(fs*width)))+(-min_p+data(ind_min_p+(fs*width))))/2);
-    
-    sharp_ratio=max([peak_sharpness/through_sharpness through_sharpness/peak_sharpness]);
-    
-    [l_peaks_throughs2, ind]=min([ind_max_p(1) ind_min_p(1)]);
-    
-    if ind==1
-        
-        for extrema=1:min([length(ind_min_p) length(ind_max_p)])-1%l_peaks_throughs2
-            
-            temp11=max(diff(data(ind_min_p(extrema):ind_max_p(extrema+1))));
-            rise_steepness(extrema)=temp11;
-            
-            temp12=max(abs(diff(data(ind_max_p(extrema):ind_min_p(extrema)))));
-            decay_steepness(extrema)=temp12;
-            
-        end
-        
-    elseif ind==2
-        
-        for extrema=1:min([length(ind_min_p) length(ind_max_p)])-1
-            temp11=max(diff(data(ind_min_p(extrema):ind_max_p(extrema))));
-            rise_steepness(extrema)=temp11;
-            
-            temp12=max(abs(diff(data(ind_max_p(extrema):ind_min_p(extrema+1)))));
-            decay_steepness(extrema)=temp12;
-        end
-        
-    end
-    
-    rise_steepness=mean(rise_steepness);
-    decay_steepness=mean(decay_steepness);
-    
-    steep_ratio=max([decay_steepness/rise_steepness rise_steepness/decay_steepness]);
-else
-    warning('No Signal Processing Toolbox installed! Filtering not possible.')
 end
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+assert(~isempty(peaks) && ~isempty(troughs),'No complete waveform.');
+sharp=@(ix) mean(data(ix)-(data(ix-offset)+data(ix+offset))/2);
+peak_sharpness=sharp(peaks);
+through_sharpness=-sharp(troughs);
+sharp_ratio=max(peak_sharpness/through_sharpness,through_sharpness/peak_sharpness);
+extrema=sort([peaks troughs]);
+rises=[]; falls=[];
+for k=1:numel(extrema)-1
+    slopes=diff(data(extrema(k):extrema(k+1)));
+    if ismember(extrema(k),troughs)
+        rises(end+1)=max(slopes);
+    else
+        falls(end+1)=-min(slopes);
+    end
+end
+assert(~isempty(rises) && ~isempty(falls),'Need a full rise and fall.');
+rise_steepness=mean(rises);
+decay_steepness=mean(falls);
+steep_ratio=max(decay_steepness/rise_steepness,rise_steepness/decay_steepness);
 results.sharp_peak=peak_sharpness;
 results.sharp_through=through_sharpness;
 results.sharp_ratio=sharp_ratio;

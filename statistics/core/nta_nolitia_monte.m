@@ -25,6 +25,7 @@ function results=nta_nolitia_monte(data1,data2,cfg)
 %Author: Immo Weber, 2020
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 verbose=1;
+if isfield(cfg,'verbose'), verbose=cfg.verbose; end
 method=cfg.method;
 outputvar=cfg.outputvar;
 if isfield(cfg,'numperm')==1
@@ -73,7 +74,8 @@ else
 end
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-numdatasets=length(data1); 
+numdatasets=length(data1);
+assert(numdatasets==numel(data2),'Paired samples required.');
 for numvar=1:length(vars)
  extrData1=[];
  extrData2=[];
@@ -101,25 +103,16 @@ for numvar=1:length(vars)
  [res] = nta_nolitia_t_values(extrData1,extrData2,2,numdatasets);
  diff_orig(numvar,dataset)=res.stat;
  diff_orig_grand(numvar)=res.stat;
- h = waitbar(0,'Please wait...');
-%% Permutation statistic %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-for permi=1:numperm
-    
-        tempsurr=[extrData1 extrData2];
-        rand_outp=randperm(2*numdatasets);
-        
-        tempsurr=tempsurr(rand_outp);
-        
-        % diffsurr(dataset)=mean(tempsurr(1:n1))-mean(tempsurr(n1+1:end));
-        [res] = nta_nolitia_t_values(tempsurr(1:numdatasets),tempsurr(numdatasets+1:end),2,numdatasets);
-        
-    
-    diffsurr_grand(numvar,permi)=res.stat;
-    waitbar(permi/numperm,h)
+% Swap labels within each pair, sharing each draw across variables.
+if numvar==1
+    signs=1-2*(rand(numperm,numdatasets)<0.5);
 end
-close(h)
-
-p_value(numvar)=size(find(abs(diffsurr_grand(numvar,:))>abs(diff_orig_grand(numvar))),2)/numperm;
+for permi=1:numperm
+    delta=(extrData1-extrData2).*signs(permi,:);
+    res=nta_nolitia_t_values(delta,zeros(size(delta)),2,numdatasets);
+    diffsurr_grand(numvar,permi)=res.stat;
+end
+p_value(numvar)=(1+sum(abs(diffsurr_grand(numvar,:))>=abs(diff_orig_grand(numvar))))/(numperm+1);
 if plt==1
     [counts,edges]=histcounts(diffsurr_grand(numvar,:), 'Normalization', 'probability');
     figure

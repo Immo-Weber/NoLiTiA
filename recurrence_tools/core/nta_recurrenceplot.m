@@ -239,7 +239,7 @@ cfgs.tau                            =   tau;
 cfgs.verbose                        =   verbose;
 results                             =   nta_phasespace(data,cfgs);        
 %%%calculate distance matrix%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-N                                   =   length(results.embTS);
+N=size(results.embTS,1);
 mat                                 =   [];
 results.sumdist                     =   nta_neighsearch(results.embTS,[1:N]',metric);
 distances                           =   results.sumdist;
@@ -247,7 +247,7 @@ distances                           =   results.sumdist;
 if rr~=0
     sortdist                        =   sort(results.sumdist(:));
     indtemp                         =   (rr/100)*(N^2);
-    en                              =   sortdist(floor(indtemp));
+    en                              =   sortdist(max(1,ceil(indtemp)));
 else
     groesse                         =   std(data);%max(results.sumdist(:));
     en                              =   (en*groesse)/100;
@@ -283,10 +283,8 @@ end
 results.sumdist                     =   tril(results.sumdist);    %only use half of distance matrix
 
 %%%generalized autocorrelation%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-indmat                              =   flipud(repmat([1:N]',1,N))-repmat([1:N],N,1);
-times                               =   indmat(logical(flipud(results.sumdist)));
-results.gaco                        =   hist(times,0:N);
-results.gaco                        =   results.gaco./(N-(0:N));
+[row,col]=find(results.sumdist);
+results.gaco=accumarray(row-col+1,1,[N 1])'./(N:-1:1);
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 results.sumdist                     =   abs(results.sumdist-1);
 sumd                                =   results.sumdist;
@@ -316,7 +314,7 @@ if singlenei==1                                         %use only next neighbour
 end
 
 if  maxRecPD==0
-    maxRecPD                        =   length(results.sumdist)-1;
+    maxRecPD=N-1;
     minRecPD                        =   1;
 end
 temp2(isnan(temp2(:,1))==1,:)       =   [];                       %remove spurious recurrence periods 
@@ -329,9 +327,9 @@ end
 htges                               =   results.ht;
 
 if maxRecPD~=0
-    if maxRecPD>length(results.ht)
+    if maxRecPD>N-1
         warning('Warning! Maximum recurrence period larger than largest possible period. Assigning maximum...')
-        maxRecPD                    =   length(results.ht);
+        maxRecPD=N-1;
         cfg.minmaxRecPD=[minRecPD maxRecPD];
         cfg.adj_minmaxRecPD=1;
     end
@@ -399,7 +397,7 @@ if plt==1
     xlabel('T [samples]')
     ylabel('P(T) [arb.]')
     subplot(2,2,4)
-    plot(results.gaco)
+    plot(0:N-1,results.gaco)
     axis square
      xlabel('Lag [samples]','fontsize',12)
     ylabel('Generalized autocorrelation [arb.]','fontsize',12)

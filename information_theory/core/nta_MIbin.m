@@ -37,17 +37,14 @@ end
 % data2=(data2-mean(data2))./std(data2);
 
 
-if sum(isnan(data1))==1
-[row1, col1]                    =   find(isnan(data1));
-data1(row1)                     =   [];
-data2(row1)                     =   [];
-end
-
-if sum(isnan(data2))==1
-[row2, col2]                    =   find(isnan(data2));
-data1(row2)                     =   [];
-data2(row2)                     =   [];
-end
+assert(isvector(data1) && isvector(data2) && numel(data1)==numel(data2), ...
+    'Inputs must be vectors of equal length.');
+data1=data1(:);
+data2=data2(:);
+valid=~isnan(data1) & ~isnan(data2);
+data1=data1(valid);
+data2=data2(valid);
+assert(~isempty(data1),'No paired observations.');
 
 
     
@@ -59,7 +56,7 @@ if numbin==0
     numbin                      =   min([numbin1 numbin2]);
 end
 
-if isinf(numbin)==1 || isnan(numbin)==1
+if ~isfinite(numbin) || numbin<1
     numbin                      =   2;
 end
 
@@ -70,39 +67,22 @@ bindata1                        =   Xedges(2)-Xedges(1);
 bindata2                        =   Yedges(2)-Yedges(1);
 
 %%%estimation of p(x,y)%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-results.jp                      =   N;
-areajp                          =   bindata1*bindata2*nansum(nansum(N));
-results.jp                      =   results.jp/areajp;
-%%%estimation of p(x)%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-results.m1                      =   nansum(N);
-areadata1                       =   bindata1*nansum(nansum(N));
-results.m1                      =   results.m1/areadata1;
-%%%estimation of p(y)%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-results.m2                      =   nansum(N');
-areadata2                       =   bindata2*nansum(nansum(N));
-results.m2                      =   results.m2/areadata2;
-%%%estimation of MI%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-SI1                             =   -log2(results.m1);
-SI2                             =   -log2(results.m2);
-Hdata1                          =   nansum((results.m1*bindata1).*SI1);
-Hdata2                          =   nansum((results.m2*bindata2).*SI2);
-
-temp                            =   -log2(results.jp);
-temp(isinf(temp)==1)            =   0;
-SI12                            =   temp;
-Hdata1data2                     =   sum(nansum((results.jp*bindata1*bindata2).*SI12));
-
-results.MI                      =   Hdata1+Hdata2-Hdata1data2;
-lMItemp                         =   SI1+SI2-SI12;
-lMI                             =   zeros(1,length(data1));
-
-
-for i=1:length(data1)
-    lMI(i)                      =   lMItemp(binX(i),binY(i));
-end
-
- 
-
+% Keep density outputs for callers. MI depends only on probability masses.
+n=sum(N(:));
+nx=sum(N,2);
+ny=sum(N,1);
+results.jp=N/(n*bindata1*bindata2);
+results.m1=nx'/(n*bindata1);
+results.m2=ny/(n*bindata2);
+idx=sub2ind(size(N),binX(:),binY(:));
+local=log2(n*N(idx)./(nx(binX(:)).*reshape(ny(binY),[],1)));
+lMI=local(:)';
+results.MI=mean(lMI);
+% Use the same paired observations and binning for normalized MI.
+px=nx(nx>0)/n;
+py=ny(ny>0)/n;
+results.Hx=-sum(px.*log2(px));
+results.Hy=-sum(py.*log2(py));
 %%%generate output structure%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 results.cfg                     =   cfg;
 results.lMI                     =   lMI;

@@ -85,6 +85,16 @@ axis image
 handles.record{1}='%%Automatically generated script with NoLiTiA GUI%%';
 handles.record{2}=['%%Generation Date: ' date '%%'];
 handles.recordstate=0;
+% Append to the GUIDE menus without renumbering saved selections.
+names=get(handles.nonlinear_dynamics,'String');
+if ~iscell(names), names=cellstr(names); end
+names{10}='Adaptive UPO + significance';
+set(handles.nonlinear_dynamics,'String',names);
+names=get(handles.recurrence,'String');
+if ~iscell(names), names=cellstr(names); end
+names{6}='Recurrence distribution P(T,A)';
+set(handles.recurrence,'String',names);
+handles.hold=get(handles.hold,'Value');
 handles.surrstate=0;
 set(handles.uipanel1,'Visible','on');
 set(handles.uipanel2,'Visible','on');
@@ -122,6 +132,15 @@ function calculate_Callback(hObject, eventdata, handles)
 % hObject    handle to calculate (see GCBO)
 % eventdata  reserved - to be defined in a future version of MATLAB
 % handles    structure with handles and user data (see GUIDATA)
+if isfield(handles,'method') && any(handles.method==[20 36])
+    try
+        handles=calculate_method(handles);
+        guidata(hObject,handles);
+    catch err
+        errordlg(err.message,'Analysis failed','modal');
+    end
+    return
+end
 try
 if handles.hold==1
     axes(handles.axes3);
@@ -218,7 +237,8 @@ r = rectangle('Position',[0 0 1 1]');
 r.FaceColor = [0 1 0];
 handles.results.dataname=[path '\' file];
 if handles.recordstate==1
-    handles.record{length(handles.record)+1}=['data=cell2mat(struct2cell(load([' path '\' file '])));'];
+    filename=strrep(fullfile(path,file),'''','''''');
+    handles.record{end+1}=['loaded=struct2cell(load(''' filename ''')); data=loaded{1};'];
     handles.record{length(handles.record)+1}=['if size(data,1)==1'];
     handles.record{length(handles.record)+1}=['data=data'''];
     handles.record{length(handles.record)+1}=['end'];
@@ -447,7 +467,7 @@ function recurrence_Callback(hObject, eventdata, handles)
 %        contents{get(hObject,'Value')} returns selected item from recurrence
 temp=get(hObject,'Value');
 handles.method=30+temp;
-if sum(temp==[1 2 3 4 5])==1
+if sum(temp==[1 2 3 4 5 6])==1
 set(handles.enter_dim,'Enable','on');
 set(handles.enter_tau,'Enable','on');
 set(handles.optimize,'Enable','on');
@@ -481,7 +501,7 @@ function nonlinear_dynamics_Callback(hObject, eventdata, handles)
 %        contents{get(hObject,'Value')} returns selected item from nonlinear_dynamics
 temp=get(hObject,'Value');
 handles.method=10+temp;
-if sum(temp==[1 2 3 6 7 9])==1
+if sum(temp==[1 2 3 6 7 9 10])==1
 set(handles.enter_dim,'Enable','on');
 set(handles.enter_tau,'Enable','on');
 set(handles.optimize,'Enable','on');

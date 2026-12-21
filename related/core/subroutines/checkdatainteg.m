@@ -4,12 +4,11 @@ if verbose==1
 disp('Checking data integrity....')
 end
 
-if sum(isnan(data))>0
+if any(isnan(data(:)))
     if verbose==1
    warning('Nans detected! Removing....') 
     end
-[row] = find(isnan(data));
-data(row)=[];
+data(isnan(data))=[];
 end
 
 nodata=0;

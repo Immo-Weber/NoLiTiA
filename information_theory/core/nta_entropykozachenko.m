@@ -87,8 +87,13 @@ d                               =   size(space,2);
 sumdist                         =   nta_neighsearch(space,[1:N]',metric);
 sumdist                         =   sort(sumdist);
 distance1                       =   sumdist(mass+1,:)';
-SI                              =   -(psi(mass)-psi(N)-log(1)-d.*log(2.*distance1));
-Hx                              =   -(psi(mass)-psi(N)-log(1)-d*mean(log(2.*distance1)));
+if metric==1
+    logVolume=(d/2)*log(pi)-gammaln(1+d/2);
+else
+    logVolume=d*log(2);
+end
+SI=psi(N)-psi(mass)+logVolume+d*log(distance1);
+Hx=mean(SI);
 %%%generate output structure%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 results.cfg                     =   cfg;
 results.Hx                      =   Hx;

@@ -107,7 +107,7 @@ end
 cfgs.tau                            =   tau;
 cfgs.plt                            =   0;
 cfgs.it                             =   0;
-cfgs.backward                       =   0;
+cfgs.backward=1;
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 N                                   =   length(data);
 sigma                               =   std(data,1);
@@ -115,17 +115,17 @@ reverseStr                          =   '';
 steps                               =   dimmax ;
 for i=1:dimmax
     mls                             =   N-i*tau;
-    cfgs.dim                        =   i;
+    cfgs.dim=i+1;
     cfgs.verbose                    =   0;
-    results                         =   nta_phasespace(data,cfgs);
-    space                           =   results.embTS(1:mls,:);
-    eunorm                          =   nta_neighsearch(space,[1:mls]',1);
-    eunorm(eunorm==0)               =   NaN;
-    [minval,indi]                   =   min(eunorm);
-    temp                            =   abs(data([1:mls]+1)-data(indi+1))./minval;
-    first                           =   (temp)-Rtol;
-    second                          =   sqrt((minval.^2+(data([1:mls]+1)-data(indi+1)).^2)./sigma)-Atol;
-    fnn(i)                          =   sum((first>0) | (second>0));
+    assert(mls>=2 && sigma>0,'Need more samples or a smaller embedding.');
+    results=nta_phasespace(data,cfgs);
+    space=results.embTS(:,1:i);
+    eunorm=nta_neighsearch(space,(1:mls)',1);
+    eunorm(1:mls+1:end)=Inf;
+    [minval,indi]=min(eunorm,[],1);
+    extra=results.embTS(:,end)';
+    delta=abs(extra-extra(indi));
+    fnn(i)=100*mean(delta>Rtol*minval | hypot(minval,delta)>Atol*sigma);
     if verbose==1
     percentDone                     =   100 * i / steps;   
     msg                         =   sprintf('Percent done: %3.1f', percentDone);
@@ -137,13 +137,12 @@ for i=1:dimmax
 %     reverseStr = repmat(sprintf('\b'), 1, length(msg));
 end
 
-fnn                                 =   (fnn/max(fnn))*100;
 dimvek                              =   1:dimmax;
 fnn(2,1:length(dimvek))             =   dimvek;
 firstmin                            =   find(fnn(1,:)<=thr,1,'first');
 if isempty(firstmin)==1
-    firstmin                        =   dimmax;
-    warning('No minimum detected! Assigning maximum.');
+    [~,firstmin]=min(fnn(1,:));
+    warning('Threshold missed. Using the smallest false-neighbour fraction.');
     results.nominflag=1;
 end
 firstmin=fnn(2,firstmin);

@@ -63,11 +63,12 @@ end
 cfg.verbose=0;
 
 if strcmp('deterministic',optimization)==1
-    [resultsfnn]=nta_fnn(data,cfg);
-    optdim=resultsfnn.firstmin;
     cfg.plt=0;
     [resultsami] = nta_amutibin( data,cfg);
     opttau=resultsami.firstmin;
+    cfg.tau=opttau;
+    resultsfnn=nta_fnn(data,cfg);
+    optdim=resultsfnn.firstmin;
 elseif strcmp('markov',optimization)==1
     [resultsrag]=nta_ragwitz(data,cfg);
     optdim=resultsrag.dimopt;

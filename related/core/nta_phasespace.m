@@ -106,7 +106,7 @@ end
 i=1;
 j=1;
 results.embTS=[];
-maxlength=length(data)-(tau*m*((m-1)/m));
+maxlength=length(data)-(tau*(m-1));
 if verbose==1
     disp('Checking parameters...')
 end
@@ -137,97 +137,42 @@ else
     warning('Embedding not possible! Choose a smaller tau or dimension.')
 end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%%simple nonlinear noise reduction%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-if strcmp(filter,'simple')==1
-    disp('Start filtering...')
-    N=length(results.embTS);
-    half=round(m/2);
-    mat=[];
-    sumdist=neighsearch(results.embTS,[1:N]',2);
-    if strcmp(ensize,'rel')==1
-        maxsize=max(sumdist(:));
-        en=en*maxsize/100;
-    end
-    
-    adj=cell(1,length(data));
-    for i=1:length(results.embTS)
-        adj{i}=find(sumdist(i,:)<=en);
-        spacecleaned(i,half)=mean(results.embTS(adj{i}(:),half));
-    end
-    results.embTS(:,half)=spacecleaned(:,half);
-    
-    if keepfiltTS==1
-        for i=1:length(results.embTS)-tau*m
-            for j=1:m
-                filtTStemp(j)=results.embTS(i+((j-1)*tau),j);
-            end
-            results.filtTS(i)=mean(filtTStemp);
-        end
-                
-        if keepresidual==1
-            if backward==1
-                data=flipud(data);
-            end
-            results.residual=data((tau*(m-1)+1):length(results.filtTS)+tau*(m-1))-results.filtTS';
+% Estimate each neighbourhood from the same unfiltered embedding.
+if strcmp(filter,'simple') || strcmp(filter,'projection')
+    z=results.embTS;
+    n=size(z,1);
+    D=nta_neighsearch(z,(1:n)',2);
+    if strcmp(ensize,'rel'), en=en*max(D(:))/100; end
+    assert(en>=0,'Negative neighbourhood radius.');
+    for i=1:n
+        neighbours=z(D(:,i)<=en,:);
+        center=mean(neighbours,1);
+        if strcmp(filter,'simple')
+            middle=floor(m/2)+1;
+            results.embTS(i,middle)=center(middle);
+        elseif size(neighbours,1)>Q
+            [~,~,basis]=svd(bsxfun(@minus,neighbours,center),'econ');
+            basis=basis(:,1:min(Q,m));
+            results.embTS(i,:)=center+(z(i,:)-center)*basis*basis';
         end
     end
-    disp('Filtering done!')
-end
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%%Local projective noise reduction%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-if strcmp(filter,'projection')==1
-    disp('Start filtering...')
-    sumdist=neighsearch(results.embTS,[1:maxlength]',2);
-    if strcmp(ensize,'rel')==1
-        maxsize=max(sumdist(:));
-        en=en*maxsize/100;
-    end
-    
-    R=eye(m,m);
-    R(1)=1000;
-    R(end)=1000;
-    
-    
-    for i=1:length(results.embTS)
-        temp_neigh=find(sumdist(i,:)<=en);
-%          disp(num2str(length(temp_neigh)))
-        mass=mean(results.embTS(temp_neigh,:));
+    if keepfiltTS
+        if backward, data=flipud(data); end
+        total=zeros(size(data));
+        count=zeros(size(data));
         for j=1:m
-            for k=1:m
-                tempcov=R*(results.embTS(temp_neigh,:)-mass)';
-                covma(j,k)=sum(tempcov(j,:).*tempcov(k,:));
-            end
+            offset=(j-1)*tau;
+            if backward, offset=(m-j)*tau; end
+            ix=offset+(1:n);
+            total(ix)=total(ix)+results.embTS(:,j);
+            count(ix)=count(ix)+1;
         end
-        [eigvec,eigenval]=eig(covma);
-        [d,ind] = sort(diag(eigenval),'descend');
-        %     eigenval = eigenval(ind,ind);
-        eigvec = eigvec(:,ind);
-        for q=1:Q
-            projtemp(:,q)=eigvec(:,q)*(dot(eigvec(:,q),(R*(results.embTS(i,:)-mass)')));
-        end
-        
-        results.embTS(i,:)=results.embTS(i,:)'-inv(R)*sum(projtemp,2);
-        
+        clean=data;
+        used=count>0;
+        clean(used)=total(used)./count(used);
+        results.filtTS=clean';
+        if keepresidual, results.residual=data-clean; end
     end
-    
-    if keepfiltTS==1
-        for i=1:length(results.embTS)-tau*m
-            for j=1:m
-                filtTStemp(j)=results.embTS(i+((j-1)*tau),j);
-            end
-            results.filtTS(i)=mean(filtTStemp);
-        end
-        
-        if keepresidual==1
-            if backward==1
-                data=flipud(data);
-            end
-            results.residual=data((tau*(m-1)+1):length(results.filtTS)+tau*(m-1))-results.filtTS';
-        end
-    end
-    disp('Filtering done!')
 end
 
 %%%output structure%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

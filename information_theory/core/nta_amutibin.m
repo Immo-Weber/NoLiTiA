@@ -51,18 +51,24 @@ else
 end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 madatalag                       =   length(data)-maxlag;
-data                            =   (data-mean(data))./std(data);
+data=data(:);
+% Fix bin edges across all lags by discretizing the full record once.
+if numbin==0, numbin=nta_freeddiac(data); end
+if ~isfinite(numbin) || numbin<1, numbin=2; end
+[~,~,encoded]=histcounts(data,numbin);
+assert(all(encoded>0),'AMI requires finite observations.');
 
-data                            =   flipud(data);
 
-cfgs.numbin                     =   numbin;
-results.ami                     =   zeros(1,maxlag);
+results.ami=zeros(1,maxlag+1);
 reverseStr                      =   '';
-for i=1:maxlag
-    resultsmi                   =   nta_MIbin(data(1:madatalag),data(i:madatalag+i-1),cfgs);
-    results.ami(i)              =   resultsmi.MI;
+for i=1:maxlag+1
+    counts=accumarray([encoded(1:madatalag),encoded(i:madatalag+i-1)],1,[numbin numbin]);
+    p=counts/madatalag;
+    independent=sum(p,2)*sum(p,1);
+    occupied=p>0;
+    results.ami(i)=sum(p(occupied).*log2(p(occupied)./independent(occupied)));
     if verbose==1
-    percentDone                 =   100 * i / maxlag;
+    percentDone                 =   100 * i / (maxlag+1);
     msg                         =   sprintf('Percent done: %3.1f', percentDone);
     fprintf([reverseStr, msg]);    
     reverseStr                  =   repmat(sprintf('\b'), 1, length(msg));
@@ -71,7 +77,7 @@ end
 
 if plt==1
     figure
-    plot(results.ami,'linewidth',3,'color','r')
+    plot(0:maxlag,results.ami,'linewidth',3,'color','r')
     axis square
     xlabel('Lag [samples]','fontsize',12);
     ylabel('MI [bit]','fontsize',12)
@@ -81,16 +87,16 @@ if plt==1
     set(gca,'YTickLabel',b,'FontName','Times','fontsize',18)
 end
 
-results.firstmin                =   diff(results.ami);
-results.firstmin                =   find(results.firstmin>0,1,'first');
-
-if isempty(results.firstmin)==1
-    results.firstmin            =   1;
+d=diff(results.ami);
+results.firstmin=find(d(1:end-1)<0 & d(2:end)>=0,1);
+results.nominflag=isempty(results.firstmin);
+if results.nominflag
+    results.firstmin=1;
 end
 
 %%%generate output structure%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 results.cfg                     =   cfg;
-results.lags                    =   1:maxlag;
+results.lags                    =   0:maxlag;
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 end
