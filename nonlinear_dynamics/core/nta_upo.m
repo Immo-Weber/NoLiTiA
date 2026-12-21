@@ -14,7 +14,12 @@ function [results] = nta_upo( data,cfg )
 %   cfg.perturbation:                   tensor coefficient bound, default 5 (0 disables noise)
 %   cfg.bins:                           number of bins per dimension, 1x2, int, default: [20 20]
 %   cfg.numsurr:                        number of surrogates for statistics, 1x1, int, default: 0
-%   cfg.surrmode:                       type of surrogate:
+%   cfg.alpha: significance threshold for verified peaks, default 0.05
+%   cfg.surrogate_iterations: IAAFT iterations, default 10
+%   cfg.surrogates: optional samples-by-numsurr matrix for exact replay
+%   cfg.surrmode: 'aaft' (verification default), 'iaaft', 'phase', 'shuffle'.
+%       Numeric modes 1-3 map to shuffle, phase, IAAFT during verification.
+%       Legacy density-only modes:
 %       mode==1                             random shuffling
 %       mode==2                             phase randomization
 %       mode==3                             amplitude adjusted phase randomization
@@ -26,6 +31,8 @@ function [results] = nta_upo( data,cfg )
 %OUTPUT:
 %   results.orbits, results.rejected_bins: verified cycles and unsupported
 %   peaks when verification is enabled. MATLAB bin indices start at one.
+%   results.significance: max-excess ranks and spectral errors at this tau
+%   results.orbits(j).p_value and .significant: adjusted peak test if enabled
 %   results.cfg:                        configuration structure
 %   results.bincenters:                 center coordinates of histogram bins
 %   results.countorig:                  normalized histogram counts of original phase-space
@@ -87,15 +94,6 @@ else
         disp('No number of surrogates specified. Assigning default: 0')
     end
 end
-if isfield(cfg,'surrmode')==1
-    surrmode                            =   cfg.surrmode;
-else
-    surrmode                            =   2;
-    if verbose==1
-        disp('No surrogate type specified. Assigning default: 2 (phase shuffling)')
-    end
-end
-
 if isfield(cfg,'plt')==1
     plt                                 =   cfg.plt;
 else
@@ -107,7 +105,23 @@ dim=2;
 results                                 =   [];
 verify=isfield(cfg,'orbit_fit');
 if isfield(cfg,'verify'), verify=cfg.verify; end
+validateattributes(numsurr,{'numeric'},{'scalar','nonnegative','integer'});
+surrmode=2;
+if isfield(cfg,'surrmode'), surrmode=cfg.surrmode; end
 if verify
+    if ~isfield(cfg,'surrmode'), surrmode='aaft'; end
+    if ~isfield(cfg,'alpha'), cfg.alpha=0.05; end
+    validateattributes(cfg.alpha,{'numeric'},{'scalar','real','>',0,'<',1});
+    assert(numsurr~=1,'Use zero or at least two surrogates.');
+    if numsurr>0
+        if isnumeric(surrmode)
+            validateattributes(surrmode,{'numeric'},{'scalar','integer','>=',1,'<=',3});
+            methods={'shuffle','phase','iaaft'};
+            surrmode=methods{surrmode};
+        end
+        surrmode=validatestring(surrmode,{'aaft','iaaft','phase','shuffle'});
+        cfg.surrmode=surrmode;
+    end
     validateattributes(data,{'numeric'},{'real','finite','vector','nonempty'});
     assert(~isfield(cfg,'orbit_fit') || strcmp(cfg.orbit_fit,'adaptive'),...
         'MATLAB verification supports orbit_fit=adaptive.');
@@ -142,6 +156,32 @@ if isfield(cfg,'perturbation'), strength=cfg.perturbation; end
 validateattributes(strength,{'numeric'},{'scalar','finite','real','nonnegative'});
 lo=min(data); hi=max(data);
 assert(hi>lo,'Constant signal.');
+if ~isfield(cfg,'surrogate_iterations'), cfg.surrogate_iterations=10; end
+cfgsurr=struct('mode',surrmode,'numit',cfg.surrogate_iterations,'verbose',0);
+draws=[];
+if isfield(cfg,'surrogates')
+    draws=cfg.surrogates;
+    assert(verify && numsurr>=2 && isequal(size(draws),[numel(data),numsurr]),...
+        'Replay requires one column per surrogate and verification enabled.');
+    validateattributes(draws,{'double'},{'finite','real'});
+    cfg=rmfield(cfg,'surrogates');
+end
+if verify && numsurr>0
+    % Use the same histogram grid for every member of the ensemble.
+    if isempty(draws) && strcmp(surrmode,'phase')
+        draws=zeros(numel(data),numsurr);
+        for j=1:numsurr
+            sample=nta_surrogates(data,cfgsurr);
+            draws(:,j)=sample.surr;
+        end
+    end
+    if ~isempty(draws)
+        lo=min(lo,min(draws(:)));
+        hi=max(hi,max(draws(:)));
+    end
+    spectrum=amplitudes(data);
+    spectral_errors=zeros(numsurr,1);
+end
 edges=linspace(lo,hi,binx+1);
 centers=(edges(1:end-1)+edges(2:end))/2;
 mid={centers,centers};
@@ -156,8 +196,9 @@ results                                 =   nta_phasespace(data,cfgs);
 space                                   =   results.embTS;
 %space=fliplr(space);%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-countorig=density(space,edges);
-counttrans=transformed(space,tau,numit,strength,edges);
+countorig=100*density(space,edges);
+observed=transformed(space,tau,numit,strength,edges);
+counttrans=100*observed;
 histdiag=[diag(countorig),diag(counttrans)];
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 if numsurr==0
@@ -198,16 +239,18 @@ if numsurr==0
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 elseif numsurr ~=0
     countsurr=zeros(binx,biny,numsurr);
-    cfgsurr.mode                        =   surrmode;
-    cfgsurr.numit                       =   10;
-    reverseStr                          =   '';
+    reverseStr='';
     for surrv=1:numsurr
-        
-        [resultssurr]                   =   nta_surrogates(data',cfgsurr);
-        imagev=resultssurr.surr;
-        results2                        =   nta_phasespace(imagev,cfgs);
-        space2                          =   results2.embTS;
-        %space2=fliplr(space2);%%%%%%%%%%%%%%%
+        if isempty(draws)
+            sample=nta_surrogates(data,cfgsurr);
+            imagev=sample.surr;
+        else
+            imagev=draws(:,surrv);
+        end
+        if verify
+            spectral_errors(surrv)=norm(amplitudes(imagev)-spectrum)/norm(spectrum);
+        end
+        space2=[imagev(1+tau:end),imagev(1:end-tau)];
         countsurr(:,:,surrv)=transformed(space2,tau,numit,strength,edges);
         if verbose==1 
         percentDone                     =   100 * surrv / numsurr;
@@ -219,7 +262,12 @@ elseif numsurr ~=0
     end
    
     %% 
-    countsurr                           =   single(countsurr);
+    if verify
+        flat=reshape(countsurr,binx*binx,numsurr);
+        curves=[diag(observed)';flat(1:binx+1:end,:)'];
+        results.significance=nta_upo_peak_test(curves,surrmode,cfg.alpha,spectral_errors);
+    end
+    countsurr=100*countsurr;
     meancountsurr                       =   mean(countsurr,dim+1);
     stdcountsurr                        =   std(countsurr,0,dim+1);
     statcount                           =   (counttrans-meancountsurr)./stdcountsurr;
@@ -261,9 +309,25 @@ results.countsurr                       =   countsurr;
 results.histdiag                        =   histdiag;
 if verify
     [results.orbits,results.rejected_bins]=nta_adaptive_orbits(data,results,cfg);
+    if numsurr>0
+        test=results.significance;
+        for j=1:numel(results.orbits)
+            peak=results.orbits(j).peak_bin;
+            p=test.adjusted_p(peak);
+            results.orbits(j).p_value=p;
+            results.orbits(j).significant=strcmp(results.orbits(j).stability,'unstable') ...
+                && test.excess(peak)>0 && p<=test.alpha;
+        end
+    end
 end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 end
+function values=amplitudes(x)
+% Match rfft without the DC component, retaining the even-length Nyquist bin.
+s=abs(fft(x(:)));
+values=s(2:floor(numel(x)/2)+1);
+end
+
 function avg=transformed(space,h,reps,strength,edges)
 % So et al. (1997), equations 1, 3, 4 and 20, applied to the h-step map.
 z=space';
@@ -278,6 +342,7 @@ for k=1:numel(idx)
         J(:,:,k)=[Y/X;1 0];
     end
 end
+if strength==0, reps=1; end
 avg=zeros(numel(edges)-1);
 for rep=1:reps
     points=nan(numel(idx),2);
@@ -293,8 +358,9 @@ for rep=1:reps
             points(k,:)=(z(:,idx(k))+A\d)';
         end
     end
-    avg=avg+density(points,edges)/reps;
+    avg=avg+density(points,edges);
 end
+avg=avg/reps;
 end
 
 function p=density(points,edges)
@@ -303,5 +369,5 @@ n=numel(edges)-1;
 bins(bins==n+1)=n;
 valid=all(bins>0,2);
 assert(any(valid),'No valid points in the histogram range.');
-p=100*accumarray(bins(valid,:),1,[n n])/sum(valid);
+p=accumarray(bins(valid,:),1,[n n])/sum(valid);
 end

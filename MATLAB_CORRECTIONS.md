@@ -51,8 +51,58 @@ discrepancy in spectral radius between halves yields `inconclusive`.
 The tolerance is a fraction of signal range. States, residuals and scatter
 use input units. Peak bins and rejected bins are one-based. Rejection means
 insufficient evidence for reconstruction. Stability estimates do not establish
-statistical significance. The Python surrogate peak test and fixed-bandwidth
-fit are separate from this adaptive port.
+statistical significance. The MATLAB verification path uses the adaptive fit.
+
+## Surrogate significance of reconstructed orbits
+
+Use the preceding configuration with a preselected return period and a
+surrogate method appropriate for the null hypothesis. For example, with the
+logistic series from above, keep `tau=2` and `orbit_dim=1`.
+
+```matlab
+rng(42)
+cfg.verify=true;
+cfg.numsurr=99;
+cfg.surrmode='aaft';
+cfg.alpha=0.05;
+u=nta_upo(x,cfg);
+disp(u.significance.global_p)
+for j=1:numel(u.orbits)
+    o=u.orbits(j);
+    disp({o.period,o.stability,o.p_value,o.significant})
+end
+```
+
+With verification enabled, `numsurr=0` skips the test. Otherwise choose at
+least two surrogates. The smallest possible p-value is 1/(numsurr+1).
+For 19 draws it is 0.05 and for 99 draws it is 0.01. The comparison uses
+the inclusive threshold p <= alpha. More draws give finer resolution.
+
+| surrmode | Construction |
+|---|---|
+| aaft (default with verification) | Rank-map to Gaussian values, randomize phases and restore the original sample distribution. |
+| iaaft | Start from a permutation and alternate Fourier magnitude and rank projections. Set surrogate_iterations to change the default of 10. |
+| phase | Preserve Fourier magnitudes and randomize phases. All series share a grid spanning their combined range. |
+| shuffle | Permute samples without preserving serial dependence. |
+
+For each curve on the transformed histogram diagonal, subtract the mean of
+all other curves, including the observation when centering a surrogate.
+The maximum centered value of each surrogate across all bins forms the null
+distribution. Each observed bin receives (1 + number of maxima at least as
+large as its excess) / (1 + number of surrogates). The minimum adjusted
+p-value is the global test for this **single tau**. This adjustment does
+not cover searches across delays, datasets or parameter settings.
+
+An orbit inherits the adjusted p-value of its source bin. The significant
+flag additionally requires positive excess and an unstable classification.
+The test concerns a density peak under the chosen null model. It does not
+establish that the orbit is physically real or that the system is chaotic.
+
+The significance structure includes `excess`, `null_maxima`, `adjusted_p`,
+`global_p`, `min_p` and `spectral_errors` (relative Fourier magnitude error
+excluding DC). Excess and maxima use probability units. The legacy histogram
+fields still use percentages. Supply an optional `cfg.surrogates` matrix with
+one column per draw to replay another implementation's exact inputs.
 
 ## Joint distribution of recurrence period and amplitude
 
@@ -98,19 +148,33 @@ Then in MATLAB with the toolbox on the path, run
 ```matlab
 addpath('tests')
 test_adaptive_and_joint
+test_upo_significance
 test_python_parity('../py-parity')
 ```
 
-Only the second test needs the exported fixtures. Each fixture includes the
+Only test_python_parity needs the exported fixtures. Each fixture includes the
 input, parameters and expected outputs. The generator converts Python indices
 to one-based indices. Both implementations use identical input noise and zero
 random perturbation for the direct orbit comparison. The standalone test also
 checks the analytically known logistic two-cycle with random perturbations.
+The significance fixtures capture the actual surrogate draws used by Python.
+MATLAB replays those draws, so random number generators need not match.
+The standalone tests generate new draws in MATLAB and check rank ties,
+permutation symmetry, amplitude and spectral properties, reproducibility,
+and decisions at two different Monte Carlo resolutions.
 
 | GNU Octave 11.3.0 comparison | Cases | Maximum absolute difference |
 |---|---:|---:|
 | Joint distributions including event lists, bin masses and moments | 12 | 2.55e-15 |
 | Logistic and Hénon maps, clean and noisy, plus a noise control | 5 | 1.01e-13 |
+| Surrogate significance including densities, excess, maxima and spectral errors | 8 | 1.33e-15 |
+
+All adjusted p-values, global p-values and orbit decisions matched exactly.
+With 19 AAFT draws the Hénon two-cycle reached p=0.05 on both the clean
+and noisy record. With 19 IAAFT draws the logistic two-cycle reached p=0.05.
+With only three AAFT draws its p-value was 0.25. For the Gaussian control
+the four methods yielded global p-values of 0.5 or 1. These small ensembles
+test implementation behavior and provide limited statistical resolution.
 
 Both implementations recovered unstable period-two orbits for both maps
 at 1% additive noise relative to the signal standard deviation. Neither

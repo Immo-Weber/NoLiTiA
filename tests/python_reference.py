@@ -1,11 +1,40 @@
 """Export deterministic fixtures from an installed NoLiTiA-Python checkout."""
 import argparse
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from scipy.io import savemat
 
 import nolitia as nt
+import nolitia.dynamics as dynamics
+
+
+def export_significance(folder, name, x, method, count, dim=2, k=96):
+    """Record the exact draws used by Python, including phase-grid replay."""
+    draws = []
+    generate = dynamics.surrogate
+
+    def record(data, mode, **kwargs):
+        sample = generate(data, mode, **kwargs)
+        if mode == method:  # AAFT also calls phase internally.
+            draws.append(sample.copy())
+        return sample
+
+    cfg = dict(tau=2, bins=48, perturbation=0.0, verify=True, orbit_dim=dim,
+               orbit_neighbors=k, orbit_fit="adaptive", alpha=0.05)
+    with patch.object(dynamics, "surrogate", record):
+        result = nt.unstable_periodic_orbits(
+            x, iterations=1, n_surrogates=count, method=method, seed=1, **cfg)
+    assert len(draws) == count * (2 if method == "phase" else 1)
+    cfg.update(numit=1, plt=0, verbose=0, numsurr=count, surrmode=method)
+    peaks = np.array([[o.peak_bin+1, o.period, o.p_value, o.significant]
+                      for o in result.orbits], dtype=float).reshape(-1, 4)
+    print(name, "global p", result.significance.global_p, "orbits", peaks.tolist(), flush=True)
+    savemat(folder / f"significance_{name}.mat", dict(
+        x=x, cfg=cfg, draws=np.column_stack(draws[-count:]), peaks=peaks,
+        expected=result.significance._asdict(), centers=result.centers,
+        observed=result.transformed, null=np.moveaxis(result.null, 0, -1)))
 
 
 def export_distribution(folder, name, x, radius, **cfg):
@@ -60,6 +89,16 @@ def main(folder):
         export_orbits(folder, name, series, dim)
         noise = np.random.default_rng([1729, 0]).normal(size=len(series))
         export_orbits(folder, "noisy_" + name, series + 0.01 * series.std() * noise, dim)
+        if dim == 2:
+            export_significance(folder, "henon", series, "aaft", 19)
+            export_significance(folder, "noisy_henon", series + 0.01 * series.std() * noise,
+                                "aaft", 19)
+        else:
+            export_significance(folder, "logistic", series, "iaaft", 19, dim=1)
+            export_significance(folder, "limited_resolution", series, "aaft", 3, dim=1)
+    for method in ("aaft", "iaaft", "phase", "shuffle"):
+        export_significance(folder, "noise_" + method,
+                            np.random.default_rng(42).normal(size=401), method, 5, k=32)
     export_orbits(folder, "noise", np.random.default_rng(22).normal(size=400), 2, 32, 1)
 
 

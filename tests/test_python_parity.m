@@ -38,6 +38,35 @@ for i=1:numel(orbit)
     end
     fprintf('%d orbits, max error %.3g\n',numel(result.orbits),worst);
 end
+cases=dir(fullfile(folder,'significance_*.mat'));
+assert(numel(cases)>=8,'Missing surrogate fixtures.');
+for i=1:numel(cases)
+    ref=load(fullfile(folder,cases(i).name));
+    fprintf('%s ',cases(i).name);
+    cfg=as_double(ref.cfg);
+    cfg.surrogates=ref.draws;
+    result=nta_upo(ref.x,cfg);
+    check=result.significance;
+    assert(strcmp(check.method,ref.expected.method),'Method mismatch.');
+    worst=compare(result.counttrans/100,ref.observed,'observed density');
+    worst=max(worst,compare(result.countsurr/100,ref.null,'null densities'));
+    worst=max(worst,compare(result.bincenters{1},ref.centers,'grid centers'));
+    for key={'excess','null_maxima','spectral_errors'}
+        name=key{1};
+        worst=max(worst,compare(check.(name),ref.expected.(name),name));
+    end
+    for key={'alpha','adjusted_p','global_p','min_p'}
+        name=key{1};
+        assert(isequal(check.(name),ref.expected.(name)),['Rank mismatch for ' name]);
+    end
+    assert(numel(result.orbits)==size(ref.peaks,1),'Orbit count mismatch.');
+    for j=1:size(ref.peaks,1)
+        o=result.orbits([result.orbits.peak_bin]==ref.peaks(j,1));
+        assert(isscalar(o) && isequal([o.period,o.p_value,o.significant],ref.peaks(j,2:4)),...
+            'Orbit p-value or decision mismatch.');
+    end
+    fprintf('global p %.4g, max error %.3g\n',check.global_p,worst);
+end
 disp('Python parity checks passed.');
 end
 
