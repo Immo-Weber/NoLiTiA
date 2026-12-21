@@ -134,7 +134,10 @@ ind=find(ismember({temp.results.methods.methodnames},{'nta_jointrecurrenceplot',
 if isempty(ind)==1
     ind=1;
 end
-     set(handles.files,'string',1:length(temp.results.methods(ind).results));
+     handles.trialind=1;
+     handles.fileind=1;
+     set(handles.Trials,'Value',1,'String',1:numel(temp.results.methods(ind).results));
+     set(handles.files,'Value',1,'String',1:numel(temp.results.methods(ind).results{1}));
 end
 guidata(hObject, handles);
 
@@ -156,6 +159,11 @@ idx = find(ismember(handles.methodIDs(:,2), parent));
 if isempty(idx)==0
     data=handles.results.methods(handles.methodIDs{idx,1}).results{handles.trialind}{handles.fileind};
     
+    if isfield(data,'joint_probability') || ...
+            (isfield(data,'orbits') && any(strcmp(name,{'orbits','significance'})))
+        nta_analysis_view(data,name);
+        return
+    end
     if handles.hold==1
         axes(handles.axes1);
         hold all
@@ -444,8 +452,8 @@ if isempty(idx)==0
         title([parent ': ' name])
     end
 end
-catch
-    warndlg('No Method selected','Error')
+catch err
+    warndlg(err.message,'Cannot plot selection')
 end
 guidata(hObject, handles);
 

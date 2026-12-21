@@ -8,6 +8,14 @@ if isfield(handles.results.methods,'methodnames')==1
         eval(['root.add(' handles.results.methods(i).methodnames ')']);
         methodvar=fieldnames(handles.results.methods(i).results{1}{1});
         methodvar(ismember(methodvar,{'cfg','dist','lagvector','classvector','prges','it','residuals','meanresidual','meanresiduals','logbox','lognges','neighsizelist','m1','m2','jp','time','lags','embTS','N','ens','bincenters'}))=[];
+        if ismember('joint_probability',methodvar)
+            methodvar={'joint_probability','conditional_probability','joint_counts',...
+                'bin_mean_amplitude','probability','events'};
+        elseif ismember('orbits',methodvar)
+            hasTest=ismember('significance',methodvar);
+            methodvar={'orbits'};
+            if hasTest, methodvar{end+1}='significance'; end
+        end
         iconPathhead = [fileparts(which('headicon.gif')) '\headicon.gif'] ;
         iconPathnorm= [fileparts(which('headicon.gif')) '\greenarrowicon.gif'] ;
         iconPathheadarrow= [fileparts(which('headicon.gif')) '\headarrow.gif'] ;

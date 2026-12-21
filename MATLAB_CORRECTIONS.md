@@ -211,3 +211,39 @@ The checks cover asymmetric marginals, unequal embedding delays, even and odd
 FFT lengths, a known affine fixed point, paired ties and both cluster signs.
 The development run used GNU Octave with compatibility functions for missing
 MATLAB routines. Native MATLAB and its GUI still need separate verification.
+
+## MATLAB GUI integration
+
+Load a numeric signal in the main window (samples in rows, channels in
+columns). Select a method, click **Calculate**, review the settings and
+choose **Apply**. The original density-only UPO method remains available.
+
+- **Nonlinear dynamics > Adaptive UPO + significance** uses tau as the
+  candidate return period in samples. Choose orbit dimension 1 for a
+  logistic map or 2 for a Henon map. The viewer shows the diagonal density,
+  reconstructed cycles, adjusted p-values and excess over the surrogate
+  background. Inspect stability, multipliers and significance in the table.
+  The test accounts for the peak search at one tau. It does not adjust for
+  searching multiple periods. The default 19 surrogates allow a minimum
+  p-value of 0.05. Use 99 for 0.01 or zero to disable testing.
+- **Recurrence > Recurrence distribution P(T,A)** uses tau as the embedding
+  delay. Set the absolute radius and sampling rate (default 1). Enter an
+  amplitude bin count or increasing edges such as [0 1 2 4] covering all
+  amplitudes. Switch between joint and conditional probabilities, counts,
+  mean amplitude, the period marginal and individual events.
+
+Save results to retain results.upo and results.recurrence_distribution.
+Script recording includes the selected channel, settings and a random seed
+for replaying UPO calculations in the same environment.
+
+In the batch GUI, select nta_upo and choose **Adaptive + significance**
+under **Parameters**, or select nta_recurrence_distribution. Each trial
+uses channels in rows and one set of parameters for all channels. Open
+orbits, significance or joint_probability in the batch plot tree to
+inspect a trial and channel.
+
+Run test_gui_analyses with the toolbox and tests on the path. It exercises
+hidden figures, validation, cancellation, plots, recording, MAT-file round
+trips and batch processing. For a native MATLAB smoke test, launch
+nolitia_gui, run both menu entries, save and reopen the results, then
+check trial and channel selection in the GUIDE batch plot tree.

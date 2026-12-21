@@ -1,8 +1,24 @@
-function [handles]=generate_cfg(handles)
+function [handles,accepted]=generate_cfg(handles)
+accepted=false;
+handles.cfg={};
 for i=1:length(handles.methodnames)
     cfg=[];
     cfg.verbose=0;
-    if strcmp(handles.methodnames{i},'nta_corrdim')==1
+    method=handles.methodnames{i};
+    adaptive=false;
+    if strcmp(method,'nta_upo')
+        choice=questdlg('Choose the orbit analysis.','Periodic orbits',...
+            'Adaptive + significance','Density only','Cancel','Adaptive + significance');
+        if isempty(choice) || strcmp(choice,'Cancel'), return; end
+        adaptive=strcmp(choice,'Adaptive + significance');
+    end
+    if adaptive || strcmp(method,'nta_recurrence_distribution')
+        cfg=nta_analysis_settings(method,handles);
+        if isempty(cfg), return; end
+        for j=1:numel(handles.Data)
+            handles.cfg{i}{j}=cfg;
+        end
+    elseif strcmp(handles.methodnames{i},'nta_corrdim')==1
         prompt = {'Min/Max Neighbourhood-Sizes:','Number of Query Points','Theiler-Window:','Number of Points to Use for Local Slope Estimation:'};
         title = 'Parameters: corrdim';
         dims = [1 50];
@@ -453,3 +469,4 @@ for i=1:length(handles.methodnames)
     end
     
 end
+accepted=true;

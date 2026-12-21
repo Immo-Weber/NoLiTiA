@@ -65,7 +65,7 @@ handles.Datanames={};
 handles.methodnames={};
 handles.dim=[];
 handles.tau=[];
-Datamethods={'nta_corrdim';'nta_lya';'nta_hurst';'nta_dfa';'nta_fnn';'nta_ragwitz';'nta_spacetimesep';'nta_timerev';'nta_upo';'nta_recurrenceplot';'nta_recfreq_en_scan';'nta_wind_recfreq';'nta_crossrecurrenceplot';'nta_jointrecurrenceplot';'nta_entropybin';'nta_entropykozachenko';'nta_MIbin';'nta_MIkraskov';'nta_amutibin';'nta_amutiembknn';'nta_AIS';'nta_waveform_shape'};
+Datamethods={'nta_corrdim';'nta_lya';'nta_hurst';'nta_dfa';'nta_fnn';'nta_ragwitz';'nta_spacetimesep';'nta_timerev';'nta_upo';'nta_recurrenceplot';'nta_recfreq_en_scan';'nta_wind_recfreq';'nta_crossrecurrenceplot';'nta_jointrecurrenceplot';'nta_entropybin';'nta_entropykozachenko';'nta_MIbin';'nta_MIkraskov';'nta_amutibin';'nta_amutiembknn';'nta_AIS';'nta_waveform_shape';'nta_recurrence_distribution'};
 set(handles.avmethods,'data',Datamethods,'ColumnName',{});
 set(handles.Optimize,'Enable','off');
 set(handles.enter_dim,'Enable','off');
@@ -145,7 +145,7 @@ function methodright_Callback(hObject, eventdata, handles)
 % handles    structure with handles and user data (see GUIDATA)
 handles.methodnames=vertcat(handles.methodnames,{handles.avmethods.Data{handles.chosenmethods(1)}}');
 set(handles.chmethods,'data',handles.methodnames,'ColumnName',{});
-if sum(handles.chosenmethods(1)==[1 2 5 6 7 9 10 11 12 13 14 16 18 20 21])==1
+if sum(handles.chosenmethods(1)==[1 2 5 6 7 9 10 11 12 13 14 16 18 20 21 23])==1
 set(handles.Optimize,'Enable','on');
 set(handles.enter_dim,'Enable','on');
 set(handles.enter_tau,'Enable','on');
@@ -160,7 +160,7 @@ function methodleft_Callback(hObject, eventdata, handles)
 % handles    structure with handles and user data (see GUIDATA)
 handles.methodnames(handles.deletedmethods(1))=[];
 set(handles.chmethods,'data',handles.methodnames,'ColumnName',{});
-if sum(ismember(handles.methodnames,{'nta_corrdim' 'nta_lya' 'nta_fnn' 'nta_ragwitz' 'nta_spacetimesep' 'nta_upo' 'nta_recurrenceplot' 'nta_recfreq_en_scan' 'nta_wind_recfreq'  'nta_crossrecurrenceplot' 'nta_jointrecurrenceplot' 'nta_entropykozachenko' 'nta_MIkraskov' 'nta_amutiembknn' 'nta_AIS'}))==0
+if sum(ismember(handles.methodnames,{'nta_corrdim' 'nta_lya' 'nta_fnn' 'nta_ragwitz' 'nta_spacetimesep' 'nta_upo' 'nta_recurrence_distribution' 'nta_recurrenceplot' 'nta_recfreq_en_scan' 'nta_wind_recfreq'  'nta_crossrecurrenceplot' 'nta_jointrecurrenceplot' 'nta_entropykozachenko' 'nta_MIkraskov' 'nta_amutiembknn' 'nta_AIS'}))==0
 set(handles.Optimize,'Enable','off');
 set(handles.enter_dim,'Enable','off');
 set(handles.enter_tau,'Enable','off');
@@ -291,7 +291,12 @@ function Calculate_Callback(hObject, eventdata, handles)
 % hObject    handle to Calculate (see GCBO)
 % eventdata  reserved - to be defined in a future version of MATLAB
 % handles    structure with handles and user data (see GUIDATA)
-[ handles ] = batch_wrapper( handles )
+try
+    handles=batch_wrapper(handles);
+catch err
+    errordlg(err.message,'Batch analysis failed','modal');
+    return
+end
 guidata(hObject, handles);
 
 % --- Executes on button press in Parameters.
@@ -300,7 +305,9 @@ guidata(hObject, handles);
         % eventdata  reserved - to be defined in a future version of MATLAB
         % handles    structure with handles and user data (see GUIDATA)
         if isempty(handles.methodnames)==0
-        [handles]=generate_cfg(handles);
+        [updated,accepted]=generate_cfg(handles);
+        if ~accepted, return; end
+        handles=updated;
         set(handles.Parameters,'BackgroundColor','green');
         else
             msgbox('No methods selected!','Error');
